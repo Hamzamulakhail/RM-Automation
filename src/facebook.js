@@ -124,27 +124,152 @@ export async function fetchUserPages(env, userToken) {
   return pages;
 }
 
-export async function postPhotoToPage(env, { fbPageId, pageToken, blob, filename, caption }) {
+function isPrivateOrLocalHost(hostname) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host === 'ip6-localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.home.arpa')
+  ) {
+    return true;
+  }
+
+  // IPv4 literal check
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+  }
+
+  // IPv6 literal check (block loopback, ULA, link-local, mapped)
+  if (host.includes(':')) {
+    if (host === '::' || host === '::1' || host.startsWith('::ffff:')) return true;
+    if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')) return true;
+  }
+
+  return false;
+}
+
+export function validateRelayUrl(rawUrl) {
+  const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!trimmed) return '';
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Invalid Upload Server URL. Use a full https:// URL.');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Upload Server URL must use HTTPS (https://...).');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Upload Server URL cannot embed username or password.');
+  }
+  if (isPrivateOrLocalHost(parsed.hostname)) {
+    throw new Error('Private or localhost Upload Server URLs are not allowed.');
+  }
+  return parsed.toString();
+}
+
+export async function testUploadRelay({ uploadRelayUrl, uploadRelaySecret = '' }) {
+  const validatedUrl = validateRelayUrl(uploadRelayUrl);
+  if (!validatedUrl) {
+    throw new Error('Enter an Upload Server URL first.');
+  }
+
+  const headers = {
+    'X-Relay-Action': 'health',
+  };
+  if (uploadRelaySecret) {
+    headers.Authorization = `Bearer ${uploadRelaySecret}`;
+  }
+
+  let res;
+  try {
+    res = await fetch(validatedUrl, {
+      method: 'POST',
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (err) {
+    throw new Error(`Could not reach Upload Server: ${err.message}`);
+  }
+
+  const data = await res.json().catch(() => null);
+  if (res.status === 401 || res.status === 403) {
+    throw new Error(data?.error?.message || `Relay authentication failed (HTTP ${res.status}). Check Relay Secret.`);
+  }
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error?.message || `Upload Server returned HTTP ${res.status}.`);
+  }
+
+  return {
+    ok: true,
+    status: res.status,
+    service: data.service || 'rm-upload-relay',
+    version: data.version || '1.0.0',
+    authenticated: Boolean(data.authenticated ?? true),
+  };
+}
+
+export async function postPhotoToPage(
+  env,
+  { fbPageId, pageToken, blob, filename, caption, uploadRelayUrl = '', uploadRelaySecret = '' }
+) {
   const version = getGraphVersion(env);
+  const relayUrl = validateRelayUrl(uploadRelayUrl);
   const form = new FormData();
   form.append('source', blob, filename);
   if (caption) form.append('caption', caption);
   form.append('published', 'true');
-  form.append('access_token', pageToken);
+
+  let targetUrl;
+  const headers = {};
+  if (relayUrl) {
+    targetUrl = relayUrl;
+    form.append('fbPageId', fbPageId);
+    form.append('graphVersion', version);
+    form.append('mediaType', 'photo');
+    headers['X-FB-Page-Token'] = pageToken;
+    if (uploadRelaySecret) {
+      headers.Authorization = `Bearer ${uploadRelaySecret}`;
+    }
+  } else {
+    targetUrl = `https://graph.facebook.com/${version}/${encodeURIComponent(fbPageId)}/photos`;
+    form.append('access_token', pageToken);
+  }
 
   let res;
   try {
-    res = await fetch(`https://graph.facebook.com/${version}/${encodeURIComponent(fbPageId)}/photos`, {
+    res = await fetch(targetUrl, {
       method: 'POST',
+      headers,
       body: form,
     });
   } catch (networkErr) {
-    const err = new Error(`Network error posting photo: ${networkErr.message}`);
+    const prefix = relayUrl ? 'Upload server network error' : 'Network error posting photo';
+    const err = new Error(`${prefix}: ${networkErr.message}`);
     err.fbInfo = classifyFacebookError(0, null, networkErr.message);
     throw err;
   }
 
   const data = await res.json().catch(() => ({}));
+  if (relayUrl && data?.relayError) {
+    const msg = `Upload Server error: ${data?.error?.message || `HTTP ${res.status}`}`;
+    const err = new Error(msg);
+    err.fbInfo = { code: null, subcode: null, message: msg, retriable: res.status >= 500 || res.status === 429, nonRetriable: false, isTokenError: false };
+    throw err;
+  }
+
   if (!res.ok || data.error) {
     const info = classifyFacebookError(res.status, data);
     const err = new Error(info.message);
@@ -155,26 +280,54 @@ export async function postPhotoToPage(env, { fbPageId, pageToken, blob, filename
   return String(data.post_id || data.id || '');
 }
 
-export async function postVideoToPage(env, { fbPageId, pageToken, blob, filename, description }) {
+export async function postVideoToPage(
+  env,
+  { fbPageId, pageToken, blob, filename, description, uploadRelayUrl = '', uploadRelaySecret = '' }
+) {
   const version = getGraphVersion(env);
+  const relayUrl = validateRelayUrl(uploadRelayUrl);
   const form = new FormData();
   form.append('source', blob, filename);
   if (description) form.append('description', description);
-  form.append('access_token', pageToken);
+
+  let targetUrl;
+  const headers = {};
+  if (relayUrl) {
+    targetUrl = relayUrl;
+    form.append('fbPageId', fbPageId);
+    form.append('graphVersion', version);
+    form.append('mediaType', 'video');
+    headers['X-FB-Page-Token'] = pageToken;
+    if (uploadRelaySecret) {
+      headers.Authorization = `Bearer ${uploadRelaySecret}`;
+    }
+  } else {
+    targetUrl = `https://graph-video.facebook.com/${version}/${encodeURIComponent(fbPageId)}/videos`;
+    form.append('access_token', pageToken);
+  }
 
   let res;
   try {
-    res = await fetch(`https://graph-video.facebook.com/${version}/${encodeURIComponent(fbPageId)}/videos`, {
+    res = await fetch(targetUrl, {
       method: 'POST',
+      headers,
       body: form,
     });
   } catch (networkErr) {
-    const err = new Error(`Network error posting video: ${networkErr.message}`);
+    const prefix = relayUrl ? 'Upload server network error' : 'Network error posting video';
+    const err = new Error(`${prefix}: ${networkErr.message}`);
     err.fbInfo = classifyFacebookError(0, null, networkErr.message);
     throw err;
   }
 
   const data = await res.json().catch(() => ({}));
+  if (relayUrl && data?.relayError) {
+    const msg = `Upload Server error: ${data?.error?.message || `HTTP ${res.status}`}`;
+    const err = new Error(msg);
+    err.fbInfo = { code: null, subcode: null, message: msg, retriable: res.status >= 500 || res.status === 429, nonRetriable: false, isTokenError: false };
+    throw err;
+  }
+
   if (!res.ok || data.error) {
     const info = classifyFacebookError(res.status, data);
     const err = new Error(info.message);

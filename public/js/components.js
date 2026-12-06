@@ -290,8 +290,8 @@ export function renderDashboardPagesTable(pagesSlice, totalFiltered, pageNum, pa
               <div class="dash-data-row" data-page-id="${p.id}">
                 <div class="dash-col-page">
                   <div class="page-cell-main">
-                    ${renderAvatar(p.name, p.picture_url, 36)}
-                    <div class="min-w-0">
+                    ${renderAvatar(p.name, p.picture_url, 38)}
+                    <div class="min-w-0" style="flex:1">
                       <div class="page-row-name">${esc(p.name)}</div>
                       <div class="muted small-text page-row-sub">
                         <span>${esc(p.account_name)}</span>
@@ -299,12 +299,17 @@ export function renderDashboardPagesTable(pagesSlice, totalFiltered, pageNum, pa
                         <span class="ltr">${esc(p.timezone)}</span>
                         <span aria-hidden="true">·</span>
                         <span class="ltr tabular">${esc(formatTime12h(p.local_time))}</span>
+                        ${
+                          p.upload_relay_url
+                            ? `<span aria-hidden="true">·</span><span class="relay-inline-tag ltr" title="${esc(p.upload_relay_url)}">${icons.server()}<span>${esc(t('relayCustomActiveBadge'))}</span></span>`
+                            : ''
+                        }
                       </div>
                       ${
                         p.last_error
-                          ? `<div class="field-error small-text" style="margin-top:2px">${esc(p.last_error)}</div>`
+                          ? `<div class="field-error small-text" style="margin-top:3px">${esc(p.last_error)}</div>`
                           : !hasFolders
-                            ? `<div class="muted small-text" style="color:var(--amber);margin-top:2px">${esc(t('folderNotSet'))}</div>`
+                            ? `<div class="small-text" style="color:var(--amber);margin-top:3px">${esc(t('folderNotSet'))}</div>`
                             : ''
                       }
                     </div>
@@ -394,6 +399,11 @@ export function renderPagesDirectory(pagesSlice, totalFiltered, pageNum, pageSiz
                         <span class="ltr">${esc(p.timezone)}</span>
                         <span aria-hidden="true">·</span>
                         <span style="${hasFolders ? '' : 'color:var(--amber)'}">${esc(folderLabel)}</span>
+                        ${
+                          p.upload_relay_url
+                            ? `<span aria-hidden="true">·</span><span class="relay-inline-tag ltr">${icons.server()}<span>${esc(t('relayCustomActiveBadge'))}</span></span>`
+                            : ''
+                        }
                       </div>
                     </div>
                   </div>
@@ -645,7 +655,63 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, lang, busyMap)
           </div>
         </details>
 
-        <div class="row">
+        <details class="adv-panel" id="relayPanel" ${drawer.relayOpen || p.upload_relay_url ? 'open' : ''}>
+          <summary class="adv-summary">
+            <span class="row-start">
+              ${icons.server()}
+              <span>${esc(t('relaySectionTitle'))}</span>
+              ${p.upload_relay_url ? `<span class="relay-inline-tag">${esc(t('relayCustomActiveBadge'))}</span>` : ''}
+            </span>
+          </summary>
+          <div class="adv-body stack">
+            <p class="muted small-text" style="margin:0">${esc(t('relaySectionDesc'))}</p>
+            <div class="field">
+              <label for="editRelayUrl">${esc(t('relayUrlLabel'))}</label>
+              <input
+                id="editRelayUrl"
+                type="url"
+                class="input ltr"
+                value="${esc(p.upload_relay_url || '')}"
+                placeholder="${esc(t('relayUrlPlaceholder'))}"
+              />
+            </div>
+            <div class="field">
+              <label for="editRelaySecret">${esc(t('relaySecretLabel'))}</label>
+              <input
+                id="editRelaySecret"
+                type="password"
+                class="input ltr"
+                value="${esc(drawer.relaySecretInput || '')}"
+                placeholder="${esc(p.has_upload_relay_secret ? t('relaySecretSavedPlaceholder') : t('relaySecretPlaceholder'))}"
+                autocomplete="new-password"
+              />
+            </div>
+            ${
+              p.has_upload_relay_secret
+                ? `<label class="row-start small-text" style="cursor:pointer">
+                     <input id="clearRelaySecretCb" type="checkbox" ${drawer.clearRelaySecret ? 'checked' : ''} />
+                     <span>${esc(t('relayClearSecretBtn'))}</span>
+                   </label>`
+                : ''
+            }
+            <div class="row-start">
+              <button type="button" id="testRelayBtn" class="btn btn-sm" ${busyMap.has(`test-relay:${p.id}`) ? 'disabled' : ''}>
+                ${busyMap.has(`test-relay:${p.id}`) ? icons.spinner() : icons.zap()}
+                <span>${esc(t('relayTestBtn'))}</span>
+              </button>
+            </div>
+            ${
+              drawer.relayTestResult
+                ? `<div class="inline-alert ${drawer.relayTestResult.ok ? 'inline-alert-success' : 'inline-alert-danger'}">
+                     ${drawer.relayTestResult.ok ? icons.checkCircle() : icons.xCircle()}
+                     <span>${esc(drawer.relayTestResult.message)}</span>
+                   </div>`
+                : ''
+            }
+          </div>
+        </details>
+
+        <div class="drawer-sticky-footer">
           <button type="submit" class="btn btn-primary" ${saving ? 'disabled' : ''}>
             ${saving ? icons.spinner() : icons.check()}
             <span>${esc(t('saveBtn'))}</span>
@@ -921,31 +987,33 @@ export function renderPostsView(state, lang, busyMap) {
           </button>
         </div>
 
-        <div class="row">
-          <div class="seg-group" role="tablist" aria-label="${esc(t('postsTitle'))}">
-            ${[
-              { id: '', label: `${t('postsFilterAll')} (${allPosts.length})` },
-              { id: 'pending', label: `${t('postsFilterPending')} (${pendingCnt})` },
-              { id: 'posted', label: `${t('postsFilterPosted')} (${postedCnt})` },
-              { id: 'failed', label: `${t('postsFilterFailed')} (${failedCnt})` },
-            ]
-              .map(
-                (tab) => `
-              <button
-                type="button"
-                role="tab"
-                aria-selected="${f.status === tab.id ? 'true' : 'false'}"
-                class="seg-btn ${f.status === tab.id ? 'active' : ''}"
-                data-action="set-post-status"
-                data-val="${tab.id}"
-              >
-                <span class="tabular">${esc(tab.label)}</span>
-              </button>`
-              )
-              .join('')}
+        <div class="posts-filter-bar">
+          <div class="seg-scroll">
+            <div class="seg-group" role="tablist" aria-label="${esc(t('postsTitle'))}">
+              ${[
+                { id: '', label: `${t('postsFilterAll')} (${allPosts.length})` },
+                { id: 'pending', label: `${t('postsFilterPending')} (${pendingCnt})` },
+                { id: 'posted', label: `${t('postsFilterPosted')} (${postedCnt})` },
+                { id: 'failed', label: `${t('postsFilterFailed')} (${failedCnt})` },
+              ]
+                .map(
+                  (tab) => `
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="${f.status === tab.id ? 'true' : 'false'}"
+                  class="seg-btn ${f.status === tab.id ? 'active' : ''}"
+                  data-action="set-post-status"
+                  data-val="${tab.id}"
+                >
+                  <span class="tabular">${esc(tab.label)}</span>
+                </button>`
+                )
+                .join('')}
+            </div>
           </div>
 
-          <select id="postFilterPage" class="select" style="width:auto;min-width:190px" aria-label="${esc(t('filterPage'))}">
+          <select id="postFilterPage" class="select posts-page-filter" aria-label="${esc(t('filterPage'))}">
             <option value="">${esc(t('allPages'))}</option>
             ${pages.map((p) => `<option value="${p.id}" ${f.pageId === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
           </select>
@@ -1241,52 +1309,53 @@ export function renderLicensesView(state, lang, busyMap) {
         ${
           state.licenses.length === 0
             ? `<div class="empty-state">${illustrations.noPages()}<p class="muted">${esc(t('licensesEmpty'))}</p></div>`
-            : `<div class="sticky-table-wrap">
-                <table class="responsive-table">
-                  <thead>
-                    <tr>
-                      <th>${esc(t('licColCustomer'))}</th>
-                      <th>${esc(t('licColStatus'))}</th>
-                      <th>${esc(t('licColUsage'))}</th>
-                      <th>${esc(t('licColDrive'))}</th>
-                      <th>${esc(t('licColExpires'))}</th>
-                      <th>${esc(t('licColActions'))}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${state.licenses
-                      .map((lic) => {
-                        const isActive = lic.status === 'active';
-                        return `
-                        <tr>
-                          <td data-label="${esc(t('licColCustomer'))}">
-                            <div><strong>${esc(lic.label || `#${lic.id}`)}</strong></div>
-                            <div class="muted small-text ltr">${esc(lic.key_prefix)}</div>
-                          </td>
-                          <td data-label="${esc(t('licColStatus'))}">${renderStatusBadge(lic.status, t(`status_${lic.status}`))}</td>
-                          <td data-label="${esc(t('licColUsage'))}" class="ltr tabular"><strong>${Number(lic.page_count || 0)}</strong> / ${Number(lic.max_pages || 20)}</td>
-                          <td data-label="${esc(t('licColDrive'))}">${lic.google_email ? `<span class="ltr small-text">${esc(lic.google_email)}</span>` : '<span class="muted">-</span>'}</td>
-                          <td data-label="${esc(t('licColExpires'))}" title="${esc(lic.expires_at ? formatExactUtc(lic.expires_at) : '')}">
-                            ${lic.expires_at ? esc(formatRelativeTime(lic.expires_at, lang)) : `<span class="muted">${esc(t('licNeverExpires'))}</span>`}
-                          </td>
-                          <td data-label="${esc(t('licColActions'))}">
-                            <div class="row-start">
-                              <button class="btn btn-sm" data-action="toggle-license" data-id="${lic.id}" data-status="${esc(lic.status)}">
-                                ${esc(t(isActive ? 'disableBtn' : 'enableBtn'))}
-                              </button>
-                              <button class="btn btn-sm" data-action="extend-license" data-id="${lic.id}">
-                                ${esc(t('extend30Btn'))}
-                              </button>
-                              <button class="btn btn-sm btn-danger-outline" data-action="confirm-delete-license" data-id="${lic.id}" data-name="${esc(lic.label || lic.key_prefix)}">
-                                ${icons.trash()}
-                              </button>
-                            </div>
-                          </td>
-                        </tr>`;
-                      })
-                      .join('')}
-                  </tbody>
-                </table>
+            : `<div class="data-list">
+                <div class="lic-grid-head" aria-hidden="true">
+                  <span>${esc(t('licColCustomer'))}</span>
+                  <span>${esc(t('licColStatus'))}</span>
+                  <span>${esc(t('licColUsage'))}</span>
+                  <span>${esc(t('licColDrive'))}</span>
+                  <span>${esc(t('licColExpires'))}</span>
+                  <span>${esc(t('licColActions'))}</span>
+                </div>
+                ${state.licenses
+                  .map((lic) => {
+                    const isActive = lic.status === 'active';
+                    return `
+                    <div class="lic-grid-row">
+                      <div class="lic-col-customer min-w-0">
+                        <div class="page-row-name">${esc(lic.label || `#${lic.id}`)}</div>
+                        <div class="muted small-text ltr tabular">${esc(lic.key_prefix)}</div>
+                      </div>
+                      <div class="lic-col-status">
+                        ${renderStatusBadge(lic.status, t(`status_${lic.status}`))}
+                      </div>
+                      <div class="lic-col-usage">
+                        <span class="mobile-meta-label">${esc(t('licColUsage'))}</span>
+                        <span class="ltr tabular"><strong>${Number(lic.page_count || 0)}</strong> / ${Number(lic.max_pages || 20)}</span>
+                      </div>
+                      <div class="lic-col-drive min-w-0">
+                        <span class="mobile-meta-label">${esc(t('licColDrive'))}</span>
+                        ${lic.google_email ? `<span class="ltr small-text text-truncate">${esc(lic.google_email)}</span>` : '<span class="muted">-</span>'}
+                      </div>
+                      <div class="lic-col-expires" title="${esc(lic.expires_at ? formatExactUtc(lic.expires_at) : '')}">
+                        <span class="mobile-meta-label">${esc(t('licColExpires'))}</span>
+                        <span class="small-text">${lic.expires_at ? esc(formatRelativeTime(lic.expires_at, lang)) : `<span class="muted">${esc(t('licNeverExpires'))}</span>`}</span>
+                      </div>
+                      <div class="lic-col-actions">
+                        <button class="btn btn-sm" data-action="toggle-license" data-id="${lic.id}" data-status="${esc(lic.status)}">
+                          ${esc(t(isActive ? 'disableBtn' : 'enableBtn'))}
+                        </button>
+                        <button class="btn btn-sm" data-action="extend-license" data-id="${lic.id}">
+                          ${esc(t('extend30Btn'))}
+                        </button>
+                        <button class="btn btn-sm btn-icon btn-danger-outline" data-action="confirm-delete-license" data-id="${lic.id}" data-name="${esc(lic.label || lic.key_prefix)}" aria-label="${esc(t('deleteBtn'))}">
+                          ${icons.trash()}
+                        </button>
+                      </div>
+                    </div>`;
+                  })
+                  .join('')}
               </div>`
         }
       </section>
@@ -1301,7 +1370,7 @@ export function renderLogsView(state, lang) {
 
   return `
     <div class="stack">
-      <div class="card stack-sm" style="position:sticky;top:64px;z-index:10">
+      <div class="card logs-filter-card stack-sm">
         <div class="form-grid form-grid-3">
           <div class="field">
             <label for="logFilterPage">${esc(t('filterPage'))}</label>
@@ -1327,39 +1396,30 @@ export function renderLogsView(state, lang) {
         <div class="muted small-text">${esc(t('retentionNote7d'))}</div>
       </div>
 
-      <div class="card table-card">
+      <section class="card table-card">
         ${
           state.events.length === 0
             ? `<div class="empty-state">${illustrations.noLogs()}<p class="muted">${esc(t('noLogsFound'))}</p></div>`
-            : `<div class="sticky-table-wrap">
-                <table class="responsive-table">
-                  <thead>
-                    <tr>
-                      <th>${esc(t('logColTime'))}</th>
-                      <th>${esc(t('filterPage'))}</th>
-                      <th>${esc(t('filterLevel'))}</th>
-                      <th>${esc(t('logColEvent'))}</th>
-                      <th>${esc(t('logColMessage'))}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${state.events
-                      .map(
-                        (ev) => `
-                        <tr>
-                          <td data-label="${esc(t('logColTime'))}" title="${esc(formatExactUtc(ev.created_at))}">${esc(formatRelativeTime(ev.created_at, lang))}</td>
-                          <td data-label="${esc(t('filterPage'))}">${esc(ev.page_name || '-')}</td>
-                          <td data-label="${esc(t('filterLevel'))}">${renderStatusBadge(ev.level, t(`level_${ev.level}`))}</td>
-                          <td data-label="${esc(t('logColEvent'))}" class="ltr small-text">${esc(ev.event_type)}</td>
-                          <td data-label="${esc(t('logColMessage'))}" style="word-break:break-word">${esc(ev.message)}</td>
-                        </tr>`
-                      )
-                      .join('')}
-                  </tbody>
-                </table>
+            : `<div class="log-feed">
+                ${state.events
+                  .map(
+                    (ev) => `
+                    <article class="log-row">
+                      <div class="log-row-main">
+                        <div class="log-row-top">
+                          ${renderStatusBadge(ev.level, t(`level_${ev.level}`))}
+                          <span class="log-event-code ltr">${esc(ev.event_type)}</span>
+                          ${ev.page_name ? `<span class="log-page-name">${esc(ev.page_name)}</span>` : ''}
+                          <span class="log-time muted small-text" title="${esc(formatExactUtc(ev.created_at))}">${esc(formatRelativeTime(ev.created_at, lang))}</span>
+                        </div>
+                        <div class="log-message">${esc(ev.message)}</div>
+                      </div>
+                    </article>`
+                  )
+                  .join('')}
               </div>`
         }
-      </div>
+      </section>
     </div>
   `;
 }
@@ -1485,36 +1545,63 @@ export function renderCommandPalette(palette, pages, globalPause, lang, isAdmin 
   `;
 }
 
-export function renderQuickActionsSheet(open, globalPause, lang, isAdmin = false) {
+export function renderQuickActionsSheet(open, globalPause, lang, isAdmin = false, opts = {}) {
   if (!open) return '';
   const t = (k) => translate(lang, k);
+  const { workspaceLabel = '', effectiveDark = true } = opts;
+
   return `
     <div class="modal-backdrop" data-action="close-quick-backdrop">
-      <div class="modal-card stack" role="dialog" aria-modal="true" aria-label="${esc(t('quickActionsLabel'))}">
+      <div class="modal-card stack" role="dialog" aria-modal="true" aria-label="${esc(t('navMore'))}">
         <div class="sheet-handle" aria-hidden="true"></div>
         <div class="row">
-          <h3 style="margin:0">${esc(t('quickActionsLabel'))}</h3>
+          <div class="min-w-0">
+            <h3 style="margin:0">${esc(t('navMore'))}</h3>
+            ${workspaceLabel ? `<div class="muted small-text text-truncate">${esc(workspaceLabel)}</div>` : ''}
+          </div>
           <button class="btn btn-icon" data-action="close-quick" aria-label="${esc(t('closeBtn'))}">${icons.close()}</button>
         </div>
-        <button type="button" class="btn btn-primary" data-action="run-palette-action" data-cmd="cmd-posts">
-          ${icons.posts()}<span>${esc(t('goToPostsAction'))}</span>
-        </button>
-        <button type="button" class="btn ${globalPause ? 'btn-primary' : 'btn-danger-outline'}" data-action="run-palette-action" data-cmd="cmd-pause">
+
+        <button type="button" class="btn ${globalPause ? 'btn-primary' : 'btn-danger-outline'} sheet-row-btn" data-action="run-palette-action" data-cmd="cmd-pause">
           ${globalPause ? icons.play() : icons.pause()}
           <span>${esc(globalPause ? t('resumeAllBtn') : t('pauseAllBtn'))}</span>
         </button>
-        ${
-          isAdmin
-            ? `<button type="button" class="btn" data-action="run-palette-action" data-cmd="cmd-licenses">
-                ${icons.key()}<span>${esc(t('navLicenses'))}</span>
-              </button>`
-            : ''
-        }
-        <button type="button" class="btn" data-action="run-palette-action" data-cmd="cmd-logs">
-          ${icons.logs()}<span>${esc(t('goToLogsAction'))}</span>
-        </button>
-        <button type="button" class="btn" data-action="run-palette-action" data-cmd="cmd-settings">
-          ${icons.settings()}<span>${esc(t('navSettings'))}</span>
+
+        <div class="sheet-grid-2">
+          ${
+            isAdmin
+              ? `<button type="button" class="btn sheet-tile-btn" data-action="run-palette-action" data-cmd="cmd-licenses">
+                  ${icons.key()}<span>${esc(t('navLicenses'))}</span>
+                </button>`
+              : ''
+          }
+          <button type="button" class="btn sheet-tile-btn" data-action="run-palette-action" data-cmd="cmd-logs">
+            ${icons.logs()}<span>${esc(t('navLogs'))}</span>
+          </button>
+          <button type="button" class="btn sheet-tile-btn" data-action="run-palette-action" data-cmd="cmd-settings">
+            ${icons.settings()}<span>${esc(t('navSettings'))}</span>
+          </button>
+          <button type="button" class="btn sheet-tile-btn" data-action="mobile-refresh">
+            ${icons.refresh()}<span>${esc(t('refreshBtn'))}</span>
+          </button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="sheet-grid-2">
+          <button type="button" class="btn sheet-tile-btn" data-action="mobile-toggle-theme">
+            ${effectiveDark ? icons.sun() : icons.moon()}
+            <span>${esc(effectiveDark ? t('themeLight') : t('themeDark'))}</span>
+          </button>
+          <button type="button" class="btn sheet-tile-btn" data-action="mobile-toggle-lang">
+            ${icons.globe()}
+            <span>${esc(t('langToggle'))}</span>
+          </button>
+        </div>
+
+        <button type="button" class="btn btn-danger-outline sheet-row-btn" data-action="mobile-logout">
+          ${icons.logout()}
+          <span>${esc(t('logoutBtn'))}</span>
         </button>
       </div>
     </div>

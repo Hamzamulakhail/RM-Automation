@@ -221,6 +221,10 @@ async function openDrawer(pageId, tab = 'schedule') {
     newSlotPeriod: 'PM',
     customCap: false,
     advOpen: false,
+    relayOpen: false,
+    relaySecretInput: '',
+    clearRelaySecret: false,
+    relayTestResult: null,
     blockedFiles: [],
     recentPlans: [],
     recentEvents: [],
@@ -325,6 +329,12 @@ function syncDrawerFormInputs() {
     p.ramp_up_enabled = Boolean(document.getElementById('editRampEnabled')?.checked);
     p.ramp_start = Number(document.getElementById('editRampStart')?.value ?? p.ramp_start);
     p.ramp_step_days = Number(document.getElementById('editRampStep')?.value ?? p.ramp_step_days);
+    const relayUrlEl = document.getElementById('editRelayUrl');
+    if (relayUrlEl) p.upload_relay_url = relayUrlEl.value.trim();
+    const relaySecEl = document.getElementById('editRelaySecret');
+    if (relaySecEl) state.drawer.relaySecretInput = relaySecEl.value;
+    const clearRelayCb = document.getElementById('clearRelaySecretCb');
+    if (clearRelayCb) state.drawer.clearRelaySecret = Boolean(clearRelayCb.checked);
   }
   const hrEl = document.getElementById('newSlotHour');
   const minEl = document.getElementById('newSlotMinute');
@@ -730,7 +740,10 @@ function render() {
             <div class="topbar-left">
               <div class="brand topbar-brand-mobile">
                 <div class="brand-mark"><img src="/assets/logo.png" alt="RM Automation" class="brand-logo-img" /></div>
-                <div class="brand-title">${esc(t('appName'))}</div>
+                <div class="brand-mobile-stack">
+                  <div class="brand-title">${esc(t('appName'))}</div>
+                  <div class="brand-subtitle">${esc(activeHeading)}</div>
+                </div>
               </div>
               <div class="topbar-title-desktop">
                 <h1 class="page-heading">${esc(activeHeading)}</h1>
@@ -743,27 +756,28 @@ function render() {
                 <span>${esc(t('cmdButtonLabel'))}</span>
                 <span class="kbd ltr">⌘K</span>
               </button>
-              <button type="button" id="mobileSearchBtn" class="btn btn-sm btn-ghost btn-icon mobile-search-btn" aria-label="${esc(t('cmdButtonLabel'))}">
+              <button type="button" id="mobileSearchBtn" class="btn btn-sm btn-ghost btn-icon mobile-only-btn" aria-label="${esc(t('cmdButtonLabel'))}">
                 ${icons.search()}
               </button>
               <button
                 id="globalPauseBtn"
-                class="btn btn-sm ${globalPaused ? 'btn-danger' : 'btn-kill-idle'}"
+                class="btn btn-sm ${globalPaused ? 'btn-danger' : 'btn-kill-idle topbar-desktop-only'}"
                 aria-pressed="${globalPaused ? 'true' : 'false'}"
+                aria-label="${esc(globalPaused ? t('resumeAllBtn') : t('pauseAllBtn'))}"
               >
                 ${globalPaused ? icons.play() : icons.pause()}
                 <span class="hide-sm">${esc(globalPaused ? t('resumeAllBtn') : t('pauseAllBtn'))}</span>
               </button>
-              <button id="refreshBtn" class="btn btn-sm btn-ghost btn-icon" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
+              <button id="refreshBtn" class="btn btn-sm btn-ghost btn-icon topbar-desktop-only" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
                 ${state.busy.has('refresh') ? icons.spinner() : icons.refresh()}
               </button>
-              <button id="themeToggleBtn" class="btn btn-sm btn-ghost btn-icon" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
+              <button id="themeToggleBtn" class="btn btn-sm btn-ghost btn-icon topbar-desktop-only" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
                 ${isEffectiveDark() ? icons.sun() : icons.moon()}
               </button>
-              <button id="langToggleBtn" class="btn btn-sm btn-ghost">
-                ${icons.globe()}<span class="hide-sm">${esc(t('langToggle'))}</span>
+              <button id="langToggleBtn" class="btn btn-sm btn-ghost topbar-desktop-only">
+                ${icons.globe()}<span>${esc(t('langToggle'))}</span>
               </button>
-              <button id="logoutBtn" class="btn btn-sm btn-ghost btn-icon" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
+              <button id="logoutBtn" class="btn btn-sm btn-ghost btn-icon topbar-desktop-only" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
                 ${icons.logout()}
               </button>
             </div>
@@ -774,18 +788,36 @@ function render() {
       </div>
 
       <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
-        <button class="bottom-nav-item ${state.tab === 'dashboard' ? 'active' : ''}" data-tab="dashboard">${icons.dashboard()}<span>${esc(t('navDashboard'))}</span></button>
-        <button class="bottom-nav-item ${state.tab === 'posts' ? 'active' : ''}" data-tab="posts">${icons.posts()}<span>${esc(t('navPosts'))}</span></button>
-        <button type="button" id="mobileFabBtn" class="mobile-fab" aria-label="${esc(t('quickActionsLabel'))}">${icons.zap()}</button>
-        <button class="bottom-nav-item ${state.tab === 'accounts' ? 'active' : ''}" data-tab="accounts">${icons.accounts()}<span>${esc(t('navAccounts'))}</span></button>
-        <button class="bottom-nav-item ${state.tab === 'pages' ? 'active' : ''}" data-tab="pages">${icons.pages()}<span>${esc(t('navPages'))}</span></button>
+        <button class="bottom-nav-item ${state.tab === 'dashboard' && !state.quickSheetOpen ? 'active' : ''}" data-tab="dashboard">
+          <span class="bottom-nav-pill">${icons.dashboard()}</span>
+          <span>${esc(t('navDashboard'))}</span>
+        </button>
+        <button class="bottom-nav-item ${state.tab === 'posts' && !state.quickSheetOpen ? 'active' : ''}" data-tab="posts">
+          <span class="bottom-nav-pill">${icons.posts()}</span>
+          <span>${esc(t('navPosts'))}</span>
+        </button>
+        <button class="bottom-nav-item ${state.tab === 'accounts' && !state.quickSheetOpen ? 'active' : ''}" data-tab="accounts">
+          <span class="bottom-nav-pill">${icons.accounts()}</span>
+          <span>${esc(t('navAccounts'))}</span>
+        </button>
+        <button class="bottom-nav-item ${state.tab === 'pages' && !state.quickSheetOpen ? 'active' : ''}" data-tab="pages">
+          <span class="bottom-nav-pill">${icons.pages()}</span>
+          <span>${esc(t('navPages'))}</span>
+        </button>
+        <button type="button" id="mobileMoreBtn" class="bottom-nav-item ${state.quickSheetOpen || ['licenses', 'logs', 'settings'].includes(state.tab) ? 'active' : ''}" aria-expanded="${state.quickSheetOpen ? 'true' : 'false'}">
+          <span class="bottom-nav-pill">${icons.moreHorizontal()}</span>
+          <span>${esc(t('navMore'))}</span>
+        </button>
       </nav>
     </div>
 
     ${renderPageDrawer(state.drawer, state.driveInfo, state.driveFolders, state.lang, state.busy)}
     ${renderPickPagesModal(state.modal, state.lang)}
     ${renderConfirmModal(state.confirm, state.lang)}
-    ${renderQuickActionsSheet(state.quickSheetOpen, globalPaused, state.lang, isAdmin)}
+    ${renderQuickActionsSheet(state.quickSheetOpen, globalPaused, state.lang, isAdmin, {
+      workspaceLabel: workspaceBadgeText,
+      effectiveDark: isEffectiveDark(),
+    })}
     ${renderCommandPalette(state.palette, state.dashboard.pages || [], globalPaused, state.lang, isAdmin)}
     ${state.toast ? `<div class="toast" role="status" aria-live="polite">${esc(state.toast)}</div>` : ''}
   `;
@@ -871,8 +903,8 @@ function bindEvents() {
     render();
     document.getElementById('paletteInput')?.focus();
   });
-  document.getElementById('mobileFabBtn')?.addEventListener('click', () => {
-    state.quickSheetOpen = true;
+  document.getElementById('mobileMoreBtn')?.addEventListener('click', () => {
+    state.quickSheetOpen = !state.quickSheetOpen;
     render();
   });
 
@@ -916,7 +948,7 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('logoutBtn')?.addEventListener('click', async () => {
+  async function performLogout() {
     await api('/api/logout', { method: 'POST', body: '{}' }).catch(() => {});
     state.authenticated = false;
     state.role = null;
@@ -936,9 +968,9 @@ function bindEvents() {
     state.quickSheetOpen = false;
     state.palette.open = false;
     render();
-  });
+  }
 
-  document.getElementById('refreshBtn')?.addEventListener('click', async () => {
+  async function performRefresh() {
     state.busy.add('refresh');
     render();
     try {
@@ -950,7 +982,10 @@ function bindEvents() {
       state.busy.delete('refresh');
       render();
     }
-  });
+  }
+
+  document.getElementById('logoutBtn')?.addEventListener('click', performLogout);
+  document.getElementById('refreshBtn')?.addEventListener('click', performRefresh);
 
   async function runSyncAllDrive() {
     state.busy.add('sync-all-posts');
@@ -1208,6 +1243,20 @@ function bindEvents() {
         else if (cmd === 'cmd-add-page') switchTab('accounts');
         else if (cmd === 'cmd-logs') switchTab('logs');
         else if (cmd === 'cmd-settings') switchTab('settings');
+      } else if (action === 'mobile-refresh') {
+        state.quickSheetOpen = false;
+        await performRefresh();
+      } else if (action === 'mobile-toggle-theme') {
+        state.theme = isEffectiveDark() ? 'light' : 'dark';
+        safeStorageSet('pp_theme', state.theme);
+        render();
+      } else if (action === 'mobile-toggle-lang') {
+        state.lang = state.lang === 'ps' ? 'en' : 'ps';
+        safeStorageSet('pp_lang', state.lang);
+        render();
+      } else if (action === 'mobile-logout') {
+        state.quickSheetOpen = false;
+        await performLogout();
       } else if (action === 'open-drawer') {
         await openDrawer(id, el.dataset.drawerTab || 'schedule');
       } else if (action === 'sync-page-drive') {
@@ -1437,6 +1486,41 @@ function bindEvents() {
     if (state.drawer) state.drawer.advOpen = Boolean(e.target.open);
   });
 
+  document.getElementById('relayPanel')?.addEventListener('toggle', (e) => {
+    if (state.drawer) state.drawer.relayOpen = Boolean(e.target.open);
+  });
+
+  document.getElementById('testRelayBtn')?.addEventListener('click', async () => {
+    if (!state.drawer?.page) return;
+    syncDrawerFormInputs();
+    const p = state.drawer.page;
+    state.busy.add(`test-relay:${p.id}`);
+    state.drawer.relayTestResult = null;
+    render();
+    try {
+      const res = await api(`/api/pages/${p.id}/test-relay`, {
+        method: 'POST',
+        body: JSON.stringify({
+          upload_relay_url: (p.upload_relay_url || '').trim(),
+          upload_relay_secret: state.drawer.clearRelaySecret ? '' : (state.drawer.relaySecretInput || '').trim(),
+        }),
+      });
+      if (state.drawer?.page?.id === p.id) {
+        state.drawer.relayTestResult = {
+          ok: Boolean(res?.ok),
+          message: t('relayTestOk'),
+        };
+      }
+    } catch (err) {
+      if (state.drawer?.page?.id === p.id) {
+        state.drawer.relayTestResult = { ok: false, message: err.message };
+      }
+    } finally {
+      state.busy.delete(`test-relay:${p.id}`);
+      render();
+    }
+  });
+
   ['editJitter', 'editMinGap', 'editRampEnabled', 'editRampStart', 'editRampStep'].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', updateLiveScheduleSummaryInDom);
     document.getElementById(id)?.addEventListener('change', updateLiveScheduleSummaryInDom);
@@ -1498,8 +1582,21 @@ function bindEvents() {
           ramp_up_enabled: p.ramp_up_enabled,
           ramp_start: p.ramp_start,
           ramp_step_days: p.ramp_step_days,
+          upload_relay_url: (p.upload_relay_url || '').trim(),
+          upload_relay_secret: (state.drawer.relaySecretInput || '').trim(),
+          clear_relay_secret: Boolean(state.drawer.clearRelaySecret),
         }),
       });
+      if (state.drawer?.page?.id === p.id) {
+        if ((state.drawer.relaySecretInput || '').trim()) {
+          p.has_upload_relay_secret = true;
+          state.drawer.relaySecretInput = '';
+        }
+        if (state.drawer.clearRelaySecret || !(p.upload_relay_url || '').trim()) {
+          p.has_upload_relay_secret = false;
+          state.drawer.clearRelaySecret = false;
+        }
+      }
       await loadAllData();
       showToast(t('savedSuccess'));
     } catch (err) {

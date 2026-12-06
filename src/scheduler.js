@@ -635,6 +635,20 @@ async function executeClaimedItem(env, page, item, blockedFileIds) {
       });
     }
 
+    let uploadRelaySecret = '';
+    if (page.upload_relay_url && page.encrypted_relay_secret) {
+      try {
+        uploadRelaySecret = await decryptText(page.encrypted_relay_secret, env.ENCRYPTION_KEY);
+      } catch (secErr) {
+        return handleRetriableOrExhaustedFailure(env, page, item, file, {
+          message: `Relay secret decryption failed: ${secErr.message}`,
+          retriable: false,
+          nonRetriable: true,
+          isTokenError: false,
+        });
+      }
+    }
+
     try {
       let fbPostId = '';
       if (file.mediaType === 'video') {
@@ -644,6 +658,8 @@ async function executeClaimedItem(env, page, item, blockedFileIds) {
           blob,
           filename: file.name,
           description: caption.text,
+          uploadRelayUrl: page.upload_relay_url || '',
+          uploadRelaySecret,
         });
       } else {
         fbPostId = await postPhotoToPage(env, {
@@ -652,6 +668,8 @@ async function executeClaimedItem(env, page, item, blockedFileIds) {
           blob,
           filename: file.name,
           caption: caption.text,
+          uploadRelayUrl: page.upload_relay_url || '',
+          uploadRelaySecret,
         });
       }
 

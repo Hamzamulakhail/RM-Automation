@@ -17,6 +17,8 @@ import {
   exchangeUserTokenForLongLived,
   fetchTokenIdentity,
   fetchUserPages,
+  testUploadRelay,
+  validateRelayUrl,
 } from './facebook.js';
 import {
   postNowForPage,
@@ -685,6 +687,8 @@ async function handleDashboard(env, auth) {
          p.timezone, p.slots, p.jitter_minutes, p.daily_cap,
          p.min_gap_minutes, p.ramp_up_enabled, p.ramp_start, p.ramp_step_days,
          p.last_drive_sync_at, p.last_drive_sync_error,
+         COALESCE(p.upload_relay_url, '') AS upload_relay_url,
+         CASE WHEN COALESCE(p.encrypted_relay_secret, '') != '' THEN 1 ELSE 0 END AS has_upload_relay_secret,
          p.status, p.last_error, p.created_at, p.updated_at,
          a.name AS account_name, a.status AS account_status, a.token_kind AS account_token_kind
        FROM pages p
@@ -754,6 +758,8 @@ async function handleDashboard(env, auth) {
       ...p,
       slots: parsedSlots,
       ramp_up_enabled: Boolean(p.ramp_up_enabled),
+      upload_relay_url: p.upload_relay_url || '',
+      has_upload_relay_secret: Boolean(p.has_upload_relay_secret),
       local_date: localParts.localDate,
       local_time: localParts.localTime,
       today_slots: todaySlots,
@@ -1255,6 +1261,8 @@ async function handleGetPage(env, auth, pageId) {
               p.timezone, p.slots, p.jitter_minutes, p.daily_cap,
               p.min_gap_minutes, p.ramp_up_enabled, p.ramp_start, p.ramp_step_days,
               p.last_drive_sync_at, p.last_drive_sync_error,
+              COALESCE(p.upload_relay_url, '') AS upload_relay_url,
+              CASE WHEN COALESCE(p.encrypted_relay_secret, '') != '' THEN 1 ELSE 0 END AS has_upload_relay_secret,
               p.status, p.last_error, p.created_at, p.updated_at,
               a.name AS account_name, a.status AS account_status
        FROM pages p JOIN accounts a ON a.id = p.account_id
@@ -1287,6 +1295,8 @@ async function handleGetPage(env, auth, pageId) {
       ...page,
       slots: parsedSlots,
       ramp_up_enabled: Boolean(page.ramp_up_enabled),
+      upload_relay_url: page.upload_relay_url || '',
+      has_upload_relay_secret: Boolean(page.has_upload_relay_secret),
     },
     blockedFiles: blockedRes.results || [],
     recentPlans: recentPlansRes.results || [],
@@ -1358,6 +1368,22 @@ async function handleUpdatePage(request, env, auth, pageId) {
   const mediaFolderName =
     body.media_folder_name != null ? String(body.media_folder_name).trim() : existing.media_folder_name;
 
+  let uploadRelayUrl = existing.upload_relay_url || '';
+  if (Object.prototype.hasOwnProperty.call(body, 'upload_relay_url')) {
+    try {
+      uploadRelayUrl = validateRelayUrl(body.upload_relay_url);
+    } catch (err) {
+      return errorResponse(err.message, 400);
+    }
+  }
+
+  let encryptedRelaySecret = existing.encrypted_relay_secret || null;
+  if (body.clear_relay_secret === true || uploadRelayUrl === '') {
+    encryptedRelaySecret = null;
+  } else if (typeof body.upload_relay_secret === 'string' && body.upload_relay_secret.trim()) {
+    encryptedRelaySecret = await encryptText(body.upload_relay_secret.trim(), env.ENCRYPTION_KEY);
+  }
+
   const allowedStatuses = new Set(['active', 'paused', 'needs_attention']);
   const status = allowedStatuses.has(body.status) ? body.status : existing.status;
   const lastError = status === 'active' ? null : existing.last_error;
@@ -1371,6 +1397,7 @@ async function handleUpdatePage(request, env, auth, pageId) {
          media_folder_id = ?, media_folder_name = ?,
          timezone = ?, slots = ?, jitter_minutes = ?, daily_cap = ?,
          min_gap_minutes = ?, ramp_up_enabled = ?, ramp_start = ?, ramp_step_days = ?,
+         upload_relay_url = ?, encrypted_relay_secret = ?,
          status = ?, last_error = ?, updated_at = ?
        WHERE id = ?`
     ).bind(
@@ -1387,6 +1414,8 @@ async function handleUpdatePage(request, env, auth, pageId) {
       rampEnabled,
       rampStart,
       rampStepDays,
+      uploadRelayUrl,
+      encryptedRelaySecret,
       status,
       lastError,
       nowIso,
@@ -1977,6 +2006,26 @@ export default {
         }
         if ((m = /^\/api\/pages\/(\d+)\/unblock$/.exec(path)) && method === 'POST') {
           return handleUnblockFiles(request, env, auth, Number(m[1]));
+        }
+        if ((m = /^\/api\/pages\/(\d+)\/test-relay$/.exec(path)) && method === 'POST') {
+          const pageId = Number(m[1]);
+          const owned = await verifyOwnedPage(env, auth, pageId);
+          if (!owned) return errorResponse('Page not found', 404);
+          const body = (await readJsonBody(request)) || {};
+          const relayUrl =
+            typeof body.upload_relay_url === 'string' && body.upload_relay_url.trim()
+              ? body.upload_relay_url.trim()
+              : owned.upload_relay_url || '';
+          let relaySecret = typeof body.upload_relay_secret === 'string' ? body.upload_relay_secret.trim() : '';
+          if (!relaySecret && owned.encrypted_relay_secret) {
+            relaySecret = await decryptText(owned.encrypted_relay_secret, env.ENCRYPTION_KEY).catch(() => '');
+          }
+          try {
+            const result = await testUploadRelay({ uploadRelayUrl: relayUrl, uploadRelaySecret: relaySecret });
+            return jsonResponse(result);
+          } catch (err) {
+            return errorResponse(err.message, 400);
+          }
         }
 
         if (path === '/api/posts' && method === 'GET') {

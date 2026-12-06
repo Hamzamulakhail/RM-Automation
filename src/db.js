@@ -170,6 +170,12 @@ async function initSchema(db) {
   if (!hasCol(pageCols, 'last_drive_sync_error')) {
     alterStmts.push(`ALTER TABLE pages ADD COLUMN last_drive_sync_error TEXT`);
   }
+  if (!hasCol(pageCols, 'upload_relay_url')) {
+    alterStmts.push(`ALTER TABLE pages ADD COLUMN upload_relay_url TEXT DEFAULT ''`);
+  }
+  if (!hasCol(pageCols, 'encrypted_relay_secret')) {
+    alterStmts.push(`ALTER TABLE pages ADD COLUMN encrypted_relay_secret TEXT`);
+  }
   if (!hasCol(eventCols, 'license_id')) {
     alterStmts.push(`ALTER TABLE events ADD COLUMN license_id INTEGER`);
   }
