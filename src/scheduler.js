@@ -635,10 +635,15 @@ async function executeClaimedItem(env, page, item, blockedFileIds) {
       });
     }
 
+    const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || '').trim();
+    const resolvedEncryptedSecret = page.pool_relay_url
+      ? page.pool_encrypted_relay_secret || ''
+      : page.encrypted_relay_secret || '';
+
     let uploadRelaySecret = '';
-    if (page.upload_relay_url && page.encrypted_relay_secret) {
+    if (resolvedRelayUrl && resolvedEncryptedSecret) {
       try {
-        uploadRelaySecret = await decryptText(page.encrypted_relay_secret, env.ENCRYPTION_KEY);
+        uploadRelaySecret = await decryptText(resolvedEncryptedSecret, env.ENCRYPTION_KEY);
       } catch (secErr) {
         return handleRetriableOrExhaustedFailure(env, page, item, file, {
           message: `Relay secret decryption failed: ${secErr.message}`,
@@ -658,7 +663,7 @@ async function executeClaimedItem(env, page, item, blockedFileIds) {
           blob,
           filename: file.name,
           description: caption.text,
-          uploadRelayUrl: page.upload_relay_url || '',
+          uploadRelayUrl: resolvedRelayUrl,
           uploadRelaySecret,
         });
       } else {
@@ -668,7 +673,7 @@ async function executeClaimedItem(env, page, item, blockedFileIds) {
           blob,
           filename: file.name,
           caption: caption.text,
-          uploadRelayUrl: page.upload_relay_url || '',
+          uploadRelayUrl: resolvedRelayUrl,
           uploadRelaySecret,
         });
       }
@@ -827,8 +832,14 @@ async function handleRetriableOrExhaustedFailure(env, page, item, file, info) {
 export async function postNowForPage(env, pageId) {
   const [pageRes, blockedRes] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT p.*, a.status AS account_status
-       FROM pages p JOIN accounts a ON a.id = p.account_id
+      `SELECT p.*, a.status AS account_status,
+              us.relay_url AS pool_relay_url,
+              us.encrypted_relay_secret AS pool_encrypted_relay_secret
+       FROM pages p
+       JOIN accounts a ON a.id = p.account_id
+       LEFT JOIN upload_servers us
+         ON us.id = p.upload_server_id
+        AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
        WHERE p.id = ?`
     ).bind(pageId),
     env.DB.prepare(`SELECT file_id FROM blocked_files WHERE page_id = ?`).bind(pageId),
@@ -949,10 +960,15 @@ export async function runCron(env) {
       `SELECT p.*, a.status AS account_status,
               l.status AS license_status,
               l.expires_at AS license_expires_at,
-              l.global_pause AS license_global_pause
+              l.global_pause AS license_global_pause,
+              us.relay_url AS pool_relay_url,
+              us.encrypted_relay_secret AS pool_encrypted_relay_secret
        FROM pages p
        JOIN accounts a ON a.id = p.account_id
-       LEFT JOIN licenses l ON l.id = p.license_id`
+       LEFT JOIN licenses l ON l.id = p.license_id
+       LEFT JOIN upload_servers us
+         ON us.id = p.upload_server_id
+        AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)`
     ),
     env.DB.prepare(
       `SELECT * FROM plan

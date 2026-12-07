@@ -301,7 +301,7 @@ export function renderDashboardPagesTable(pagesSlice, totalFiltered, pageNum, pa
                         <span class="ltr tabular">${esc(formatTime12h(p.local_time))}</span>
                         ${
                           p.upload_relay_url
-                            ? `<span aria-hidden="true">·</span><span class="relay-inline-tag ltr" title="${esc(p.upload_relay_url)}">${icons.server()}<span>${esc(t('relayCustomActiveBadge'))}</span></span>`
+                            ? `<span aria-hidden="true">·</span><span class="relay-inline-tag ltr" title="${esc(p.upload_relay_url)}">${icons.server()}<span>${esc(p.upload_server_name || t('relayCustomActiveBadge'))}</span></span>`
                             : ''
                         }
                       </div>
@@ -401,7 +401,7 @@ export function renderPagesDirectory(pagesSlice, totalFiltered, pageNum, pageSiz
                         <span style="${hasFolders ? '' : 'color:var(--amber)'}">${esc(folderLabel)}</span>
                         ${
                           p.upload_relay_url
-                            ? `<span aria-hidden="true">·</span><span class="relay-inline-tag ltr">${icons.server()}<span>${esc(t('relayCustomActiveBadge'))}</span></span>`
+                            ? `<span aria-hidden="true">·</span><span class="relay-inline-tag ltr" title="${esc(p.upload_relay_url)}">${icons.server()}<span>${esc(p.upload_server_name || t('relayCustomActiveBadge'))}</span></span>`
                             : ''
                         }
                       </div>
@@ -478,7 +478,7 @@ function renderStepper(id, label, value, min, max) {
   `;
 }
 
-export function renderPageDrawer(drawer, driveInfo, driveFolders, lang, busyMap) {
+export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers, lang, busyMap) {
   if (!drawer) return '';
   const t = (k, v) => translate(lang, k, v);
 
@@ -655,61 +655,98 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, lang, busyMap)
           </div>
         </details>
 
-        <details class="adv-panel" id="relayPanel" ${drawer.relayOpen || p.upload_relay_url ? 'open' : ''}>
-          <summary class="adv-summary">
-            <span class="row-start">
+        <div class="server-select-box stack-sm">
+          <div class="row">
+            <label for="editUploadServerSelect" class="row-start" style="font-size:var(--text-sm);font-weight:700">
               ${icons.server()}
               <span>${esc(t('relaySectionTitle'))}</span>
-              ${p.upload_relay_url ? `<span class="relay-inline-tag">${esc(t('relayCustomActiveBadge'))}</span>` : ''}
-            </span>
-          </summary>
-          <div class="adv-body stack">
-            <p class="muted small-text" style="margin:0">${esc(t('relaySectionDesc'))}</p>
-            <div class="field">
-              <label for="editRelayUrl">${esc(t('relayUrlLabel'))}</label>
-              <input
-                id="editRelayUrl"
-                type="url"
-                class="input ltr"
-                value="${esc(p.upload_relay_url || '')}"
-                placeholder="${esc(t('relayUrlPlaceholder'))}"
-              />
-            </div>
-            <div class="field">
-              <label for="editRelaySecret">${esc(t('relaySecretLabel'))}</label>
-              <input
-                id="editRelaySecret"
-                type="password"
-                class="input ltr"
-                value="${esc(drawer.relaySecretInput || '')}"
-                placeholder="${esc(p.has_upload_relay_secret ? t('relaySecretSavedPlaceholder') : t('relaySecretPlaceholder'))}"
-                autocomplete="new-password"
-              />
-            </div>
-            ${
-              p.has_upload_relay_secret
-                ? `<label class="row-start small-text" style="cursor:pointer">
-                     <input id="clearRelaySecretCb" type="checkbox" ${drawer.clearRelaySecret ? 'checked' : ''} />
-                     <span>${esc(t('relayClearSecretBtn'))}</span>
-                   </label>`
-                : ''
-            }
-            <div class="row-start">
-              <button type="button" id="testRelayBtn" class="btn btn-sm" ${busyMap.has(`test-relay:${p.id}`) ? 'disabled' : ''}>
-                ${busyMap.has(`test-relay:${p.id}`) ? icons.spinner() : icons.zap()}
-                <span>${esc(t('relayTestBtn'))}</span>
-              </button>
-            </div>
-            ${
-              drawer.relayTestResult
-                ? `<div class="inline-alert ${drawer.relayTestResult.ok ? 'inline-alert-success' : 'inline-alert-danger'}">
-                     ${drawer.relayTestResult.ok ? icons.checkCircle() : icons.xCircle()}
-                     <span>${esc(drawer.relayTestResult.message)}</span>
-                   </div>`
-                : ''
-            }
+            </label>
+            <button type="button" class="btn btn-sm btn-ghost" data-action="go-servers-from-drawer">
+              ${icons.plus()}<span>${esc(t('relayManageServersBtn'))}</span>
+            </button>
           </div>
-        </details>
+          <p class="muted small-text" style="margin:0">${esc(t('relaySectionDesc'))}</p>
+          ${(() => {
+            const servers = Array.isArray(uploadServers) ? uploadServers : [];
+            const mode = drawer.relayMode ?? (p.upload_server_id ? `server:${p.upload_server_id}` : p.upload_relay_url ? 'custom' : '');
+            const selectedServerId = mode.startsWith('server:') ? Number(mode.slice(7)) : null;
+            const selectedServer = selectedServerId ? servers.find((s) => s.id === selectedServerId) : null;
+
+            return `
+              <select id="editUploadServerSelect" class="select">
+                <option value="" ${mode === '' ? 'selected' : ''}>${esc(t('relayDirectDefault'))}</option>
+                ${servers
+                  .map(
+                    (s) => `
+                  <option value="server:${s.id}" ${mode === `server:${s.id}` ? 'selected' : ''}>
+                    ${esc(s.name)} — ${esc(s.relay_url.replace(/^https?:\/\//, ''))}
+                  </option>`
+                  )
+                  .join('')}
+                <option value="custom" ${mode === 'custom' ? 'selected' : ''}>${esc(t('relayCustomOption'))}</option>
+              </select>
+
+              ${
+                selectedServer
+                  ? `<div class="server-selected-meta">
+                       <div class="code-box ltr" style="flex:1">${esc(selectedServer.relay_url)}</div>
+                       <button type="button" id="testRelayBtn" class="btn btn-sm" ${busyMap.has(`test-relay:${p.id}`) ? 'disabled' : ''}>
+                         ${busyMap.has(`test-relay:${p.id}`) ? icons.spinner() : icons.zap()}
+                         <span>${esc(t('relayTestBtn'))}</span>
+                       </button>
+                     </div>
+                     <div class="muted small-text">${esc(selectedServer.has_secret ? t('serverSecretProtected') : t('serverNoSecret'))} · ${esc(t('relayUsingSavedHint'))}</div>`
+                  : mode === 'custom'
+                    ? `<div class="stack-sm">
+                         <div class="field">
+                           <label for="editRelayUrl">${esc(t('relayUrlLabel'))}</label>
+                           <input
+                             id="editRelayUrl"
+                             type="url"
+                             class="input ltr"
+                             value="${esc(p.upload_relay_url || '')}"
+                             placeholder="${esc(t('relayUrlPlaceholder'))}"
+                           />
+                         </div>
+                         <div class="field">
+                           <label for="editRelaySecret">${esc(t('relaySecretLabel'))}</label>
+                           <input
+                             id="editRelaySecret"
+                             type="password"
+                             class="input ltr"
+                             value="${esc(drawer.relaySecretInput || '')}"
+                             placeholder="${esc(p.has_upload_relay_secret ? t('relaySecretSavedPlaceholder') : t('relaySecretPlaceholder'))}"
+                             autocomplete="new-password"
+                           />
+                         </div>
+                         ${
+                           p.has_upload_relay_secret
+                             ? `<label class="row-start small-text" style="cursor:pointer">
+                                  <input id="clearRelaySecretCb" type="checkbox" ${drawer.clearRelaySecret ? 'checked' : ''} />
+                                  <span>${esc(t('relayClearSecretBtn'))}</span>
+                                </label>`
+                             : ''
+                         }
+                         <div class="row-start">
+                           <button type="button" id="testRelayBtn" class="btn btn-sm" ${busyMap.has(`test-relay:${p.id}`) ? 'disabled' : ''}>
+                             ${busyMap.has(`test-relay:${p.id}`) ? icons.spinner() : icons.zap()}
+                             <span>${esc(t('relayTestBtn'))}</span>
+                           </button>
+                         </div>
+                       </div>`
+                    : `<div class="muted small-text">${esc(t('relayUsingDefaultHint'))}</div>`
+              }
+            `;
+          })()}
+          ${
+            drawer.relayTestResult
+              ? `<div class="inline-alert ${drawer.relayTestResult.ok ? 'inline-alert-success' : 'inline-alert-danger'}">
+                   ${drawer.relayTestResult.ok ? icons.checkCircle() : icons.xCircle()}
+                   <span>${esc(drawer.relayTestResult.message)}</span>
+                 </div>`
+              : ''
+          }
+        </div>
 
         <div class="drawer-sticky-footer">
           <button type="submit" class="btn btn-primary" ${saving ? 'disabled' : ''}>
@@ -1246,6 +1283,163 @@ export function renderAccountsView(state, lang, busyMap) {
   `;
 }
 
+export function renderServersView(state, lang, busyMap) {
+  const t = (k, v) => translate(lang, k, v);
+  const servers = state.dashboard?.uploadServers || [];
+  const form = state.serverForm || {
+    editingId: null,
+    name: '',
+    relay_url: '',
+    relay_secret: '',
+    has_secret: false,
+    clear_secret: false,
+    error: '',
+    testResult: null,
+  };
+  const isEditing = Boolean(form.editingId);
+  const saving = busyMap.has('save-server');
+  const testingDraft = busyMap.has('test-server-draft');
+
+  return `
+    <div class="stack">
+      <section class="card stack">
+        <div class="row">
+          <div>
+            <h2 class="section-title">${esc(isEditing ? t('serverEditCardTitle') : t('serverAddCardTitle'))}</h2>
+            <p class="muted small-text" style="margin:4px 0 0">${esc(t('serversDesc'))}</p>
+          </div>
+          ${
+            isEditing
+              ? `<button type="button" class="btn btn-sm" id="cancelEditServerBtn">${esc(t('cancelBtn'))}</button>`
+              : ''
+          }
+        </div>
+
+        <form id="serverForm" class="stack">
+          <div class="form-grid form-grid-3">
+            <div class="field">
+              <label for="serverNameInput">${esc(t('serverNameLabel'))}</label>
+              <input
+                id="serverNameInput"
+                class="input"
+                maxlength="80"
+                value="${esc(form.name || '')}"
+                placeholder="${esc(t('serverNamePlaceholder'))}"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="serverUrlInput">${esc(t('serverUrlLabel'))}</label>
+              <input
+                id="serverUrlInput"
+                type="url"
+                class="input ltr"
+                value="${esc(form.relay_url || '')}"
+                placeholder="${esc(t('serverUrlPlaceholder'))}"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="serverSecretInput">${esc(t('serverSecretLabel'))}</label>
+              <input
+                id="serverSecretInput"
+                type="password"
+                class="input ltr"
+                value="${esc(form.relay_secret || '')}"
+                placeholder="${esc(isEditing && form.has_secret ? t('relaySecretSavedPlaceholder') : t('relaySecretPlaceholder'))}"
+                autocomplete="new-password"
+              />
+            </div>
+          </div>
+
+          ${
+            isEditing && form.has_secret
+              ? `<label class="row-start small-text" style="cursor:pointer">
+                   <input id="serverClearSecretCb" type="checkbox" ${form.clear_secret ? 'checked' : ''} />
+                   <span>${esc(t('relayClearSecretBtn'))}</span>
+                 </label>`
+              : ''
+          }
+
+          ${form.error ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(form.error)}</span></div>` : ''}
+          ${
+            form.testResult
+              ? `<div class="inline-alert ${form.testResult.ok ? 'inline-alert-success' : 'inline-alert-danger'}">
+                   ${form.testResult.ok ? icons.checkCircle() : icons.xCircle()}
+                   <span>${esc(form.testResult.message)}</span>
+                 </div>`
+              : ''
+          }
+
+          <div class="row-start">
+            <button type="submit" class="btn btn-primary" ${saving ? 'disabled' : ''}>
+              ${saving ? icons.spinner() : isEditing ? icons.check() : icons.plus()}
+              <span>${esc(isEditing ? t('serverUpdateBtn') : t('serverAddBtn'))}</span>
+            </button>
+            <button type="button" id="testDraftServerBtn" class="btn" ${testingDraft ? 'disabled' : ''}>
+              ${testingDraft ? icons.spinner() : icons.zap()}
+              <span>${esc(t('relayTestBtn'))}</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card table-card">
+        <div class="table-head-bar">
+          <h3 class="section-title" style="font-size:var(--text-base)">${esc(t('serverListTitle'))} <span class="muted tabular">(${servers.length})</span></h3>
+        </div>
+        ${
+          servers.length === 0
+            ? `<div class="empty-state">
+                ${illustrations.noPages()}
+                <h3>${esc(t('serversEmptyTitle'))}</h3>
+                <p class="muted" style="max-width:440px;margin:0">${esc(t('serversEmptyHint'))}</p>
+              </div>`
+            : `<div class="flat-list" style="border:none;border-radius:0">
+                ${servers
+                  .map((s) => {
+                    const testing = busyMap.has(`test-server:${s.id}`);
+                    const testRes = state.serverTestResults?.[s.id] || null;
+                    return `
+                  <div class="flat-row server-list-row">
+                    <div class="row-start min-w-0" style="flex:1">
+                      <span class="conn-icon-inline">${icons.server()}</span>
+                      <div class="min-w-0" style="flex:1">
+                        <strong style="font-size:14px">${esc(s.name)}</strong>
+                        <div class="muted small-text ltr server-url-line">${esc(s.relay_url)}</div>
+                        <div class="muted small-text" style="margin-top:2px">
+                          <span>${esc(s.has_secret ? t('serverSecretProtected') : t('serverNoSecret'))}</span>
+                          <span aria-hidden="true">·</span>
+                          <span class="tabular">${esc(t('serverPagesUsing', { n: s.page_count || 0 }))}</span>
+                        </div>
+                        ${
+                          testRes
+                            ? `<div class="small-text" style="margin-top:4px;color:${testRes.ok ? 'var(--emerald)' : 'var(--rose)'};font-weight:600">${esc(testRes.message)}</div>`
+                            : ''
+                        }
+                      </div>
+                    </div>
+                    <div class="row-start">
+                      <button type="button" class="btn btn-sm" data-action="test-saved-server" data-id="${s.id}" ${testing ? 'disabled' : ''}>
+                        ${testing ? icons.spinner() : icons.zap()}<span>${esc(t('relayTestBtn'))}</span>
+                      </button>
+                      <button type="button" class="btn btn-sm" data-action="edit-server" data-id="${s.id}">
+                        ${icons.edit()}<span>${esc(t('editPage'))}</span>
+                      </button>
+                      <button type="button" class="btn btn-sm btn-icon btn-danger-outline" data-action="confirm-delete-server" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
+                        ${icons.trash()}
+                      </button>
+                    </div>
+                  </div>`;
+                  })
+                  .join('')}
+              </div>`
+        }
+      </section>
+    </div>
+  `;
+}
+
 export function renderLicensesView(state, lang, busyMap) {
   const t = (k) => translate(lang, k);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -1483,6 +1677,7 @@ export function renderCommandPalette(palette, pages, globalPause, lang, isAdmin 
 
   const actions = [
     { id: 'cmd-posts', label: t('goToPostsAction'), icon: icons.posts() },
+    { id: 'cmd-servers', label: t('manageServersAction'), icon: icons.server() },
     { id: 'cmd-pause', label: globalPause ? t('resumeAllBtn') : t('pauseAllBtn'), icon: globalPause ? icons.play() : icons.pause() },
     ...(isAdmin ? [{ id: 'cmd-licenses', label: t('createLicenseAction'), icon: icons.key() }] : []),
     { id: 'cmd-add-page', label: t('addPageAction'), icon: icons.pages() },
@@ -1568,6 +1763,9 @@ export function renderQuickActionsSheet(open, globalPause, lang, isAdmin = false
         </button>
 
         <div class="sheet-grid-2">
+          <button type="button" class="btn sheet-tile-btn" data-action="run-palette-action" data-cmd="cmd-servers">
+            ${icons.server()}<span>${esc(t('navServers'))}</span>
+          </button>
           ${
             isAdmin
               ? `<button type="button" class="btn sheet-tile-btn" data-action="run-palette-action" data-cmd="cmd-licenses">

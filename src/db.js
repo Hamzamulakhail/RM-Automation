@@ -129,6 +129,15 @@ async function initSchema(db) {
       account_id INTEGER,
       FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE SET NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS upload_servers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      license_id INTEGER,
+      name TEXT NOT NULL,
+      relay_url TEXT NOT NULL,
+      encrypted_relay_secret TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
     `CREATE INDEX IF NOT EXISTS idx_pages_status ON pages(status)`,
     `CREATE INDEX IF NOT EXISTS idx_plan_page_date ON plan(page_id, local_date)`,
     `CREATE INDEX IF NOT EXISTS idx_plan_status_utc ON plan(status, planned_utc)`,
@@ -137,6 +146,7 @@ async function initSchema(db) {
     `CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at, page_id, level)`,
     `CREATE INDEX IF NOT EXISTS idx_invites_hash ON invites(token_hash)`,
     `CREATE INDEX IF NOT EXISTS idx_licenses_hash ON licenses(key_hash)`,
+    `CREATE INDEX IF NOT EXISTS idx_upload_servers_license ON upload_servers(license_id)`,
     `INSERT OR IGNORE INTO settings (key, value) VALUES ('global_pause', '0')`,
   ];
 
@@ -176,6 +186,9 @@ async function initSchema(db) {
   if (!hasCol(pageCols, 'encrypted_relay_secret')) {
     alterStmts.push(`ALTER TABLE pages ADD COLUMN encrypted_relay_secret TEXT`);
   }
+  if (!hasCol(pageCols, 'upload_server_id')) {
+    alterStmts.push(`ALTER TABLE pages ADD COLUMN upload_server_id INTEGER`);
+  }
   if (!hasCol(eventCols, 'license_id')) {
     alterStmts.push(`ALTER TABLE events ADD COLUMN license_id INTEGER`);
   }
@@ -191,6 +204,7 @@ async function initSchema(db) {
   await db.batch([
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_accounts_license ON accounts(license_id)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_pages_license ON pages(license_id)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_pages_upload_server ON pages(upload_server_id)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_events_license ON events(license_id)`),
   ]);
 }

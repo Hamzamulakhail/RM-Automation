@@ -676,8 +676,10 @@ async function handleDashboard(env, auth) {
 
   const pageScope = licenseScopeSql('p.license_id', auth.licenseId);
   const accScope = licenseScopeSql('license_id', auth.licenseId);
+  const srvScope = licenseScopeSql('us.license_id', auth.licenseId);
+  const srvPgScope = licenseScopeSql('pg.license_id', auth.licenseId);
 
-  const [settingsRes, pagesRes, planRes, blockedRes, accountsRes] = await env.DB.batch([
+  const [settingsRes, pagesRes, planRes, blockedRes, accountsRes, serversRes] = await env.DB.batch([
     env.DB.prepare(`SELECT value FROM settings WHERE key = 'global_pause'`),
     env.DB.prepare(
       `SELECT
@@ -687,12 +689,18 @@ async function handleDashboard(env, auth) {
          p.timezone, p.slots, p.jitter_minutes, p.daily_cap,
          p.min_gap_minutes, p.ramp_up_enabled, p.ramp_start, p.ramp_step_days,
          p.last_drive_sync_at, p.last_drive_sync_error,
-         COALESCE(p.upload_relay_url, '') AS upload_relay_url,
+         p.upload_server_id,
+         COALESCE(us.name, '') AS upload_server_name,
+         COALESCE(us.relay_url, p.upload_relay_url, '') AS upload_relay_url,
+         COALESCE(p.upload_relay_url, '') AS custom_relay_url,
          CASE WHEN COALESCE(p.encrypted_relay_secret, '') != '' THEN 1 ELSE 0 END AS has_upload_relay_secret,
          p.status, p.last_error, p.created_at, p.updated_at,
          a.name AS account_name, a.status AS account_status, a.token_kind AS account_token_kind
        FROM pages p
        JOIN accounts a ON a.id = p.account_id
+       LEFT JOIN upload_servers us
+         ON us.id = p.upload_server_id
+        AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
        WHERE ${pageScope.sql}
        ORDER BY p.name ASC`
     ).bind(...pageScope.params),
@@ -716,6 +724,15 @@ async function handleDashboard(env, auth) {
     env.DB.prepare(
       `SELECT id, name, status, last_error, token_kind FROM accounts WHERE ${accScope.sql}`
     ).bind(...accScope.params),
+    env.DB.prepare(
+      `SELECT us.id, us.name, us.relay_url,
+              CASE WHEN COALESCE(us.encrypted_relay_secret, '') != '' THEN 1 ELSE 0 END AS has_secret,
+              us.created_at, us.updated_at,
+              (SELECT COUNT(*) FROM pages pg WHERE pg.upload_server_id = us.id AND ${srvPgScope.sql}) AS page_count
+       FROM upload_servers us
+       WHERE ${srvScope.sql}
+       ORDER BY us.name ASC, us.id DESC`
+    ).bind(...srvPgScope.params, ...srvScope.params),
   ]);
 
   const ownerGlobalPause = settingsRes.results?.[0]?.value === '1';
@@ -758,7 +775,10 @@ async function handleDashboard(env, auth) {
       ...p,
       slots: parsedSlots,
       ramp_up_enabled: Boolean(p.ramp_up_enabled),
+      upload_server_id: p.upload_server_id ? Number(p.upload_server_id) : null,
+      upload_server_name: p.upload_server_name || '',
       upload_relay_url: p.upload_relay_url || '',
+      custom_relay_url: p.custom_relay_url || '',
       has_upload_relay_secret: Boolean(p.has_upload_relay_secret),
       local_date: localParts.localDate,
       local_time: localParts.localTime,
@@ -780,6 +800,16 @@ async function handleDashboard(env, auth) {
     (p) => p.status === 'needs_attention' || p.account_status === 'needs_attention'
   );
 
+  const uploadServers = (serversRes.results || []).map((s) => ({
+    id: Number(s.id),
+    name: s.name,
+    relay_url: s.relay_url,
+    has_secret: Boolean(s.has_secret),
+    page_count: Number(s.page_count || 0),
+    created_at: s.created_at,
+    updated_at: s.updated_at,
+  }));
+
   return jsonResponse({
     globalPause,
     ownerGlobalPause: auth.role === 'license' ? ownerGlobalPause : false,
@@ -787,6 +817,7 @@ async function handleDashboard(env, auth) {
     pages,
     needsAttentionCount: needsAttentionPages.length,
     accounts: accountsRes.results || [],
+    uploadServers,
     sparklines: {
       dates: sparkDates,
       posted: sparkDates.map((d) => dailyPosted.get(d) || 0),
@@ -1261,11 +1292,18 @@ async function handleGetPage(env, auth, pageId) {
               p.timezone, p.slots, p.jitter_minutes, p.daily_cap,
               p.min_gap_minutes, p.ramp_up_enabled, p.ramp_start, p.ramp_step_days,
               p.last_drive_sync_at, p.last_drive_sync_error,
+              p.upload_server_id,
+              COALESCE(us.name, '') AS upload_server_name,
+              COALESCE(us.relay_url, '') AS pool_relay_url,
               COALESCE(p.upload_relay_url, '') AS upload_relay_url,
               CASE WHEN COALESCE(p.encrypted_relay_secret, '') != '' THEN 1 ELSE 0 END AS has_upload_relay_secret,
               p.status, p.last_error, p.created_at, p.updated_at,
               a.name AS account_name, a.status AS account_status
-       FROM pages p JOIN accounts a ON a.id = p.account_id
+       FROM pages p
+       JOIN accounts a ON a.id = p.account_id
+       LEFT JOIN upload_servers us
+         ON us.id = p.upload_server_id
+        AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
        WHERE p.id = ?`
     ).bind(pageId),
     env.DB.prepare(
@@ -1295,6 +1333,9 @@ async function handleGetPage(env, auth, pageId) {
       ...page,
       slots: parsedSlots,
       ramp_up_enabled: Boolean(page.ramp_up_enabled),
+      upload_server_id: page.upload_server_id ? Number(page.upload_server_id) : null,
+      upload_server_name: page.upload_server_name || '',
+      pool_relay_url: page.pool_relay_url || '',
       upload_relay_url: page.upload_relay_url || '',
       has_upload_relay_secret: Boolean(page.has_upload_relay_secret),
     },
@@ -1368,6 +1409,25 @@ async function handleUpdatePage(request, env, auth, pageId) {
   const mediaFolderName =
     body.media_folder_name != null ? String(body.media_folder_name).trim() : existing.media_folder_name;
 
+  let uploadServerId = existing.upload_server_id ? Number(existing.upload_server_id) : null;
+  if (Object.prototype.hasOwnProperty.call(body, 'upload_server_id')) {
+    if (body.upload_server_id === null || body.upload_server_id === '' || Number(body.upload_server_id) <= 0) {
+      uploadServerId = null;
+    } else {
+      const candidateId = Number(body.upload_server_id);
+      if (!Number.isInteger(candidateId) || candidateId <= 0) {
+        return errorResponse('Invalid upload_server_id', 400);
+      }
+      const srv = await env.DB.prepare(`SELECT id, license_id FROM upload_servers WHERE id = ?`)
+        .bind(candidateId)
+        .first();
+      if (!srv || (srv.license_id ?? null) !== (auth.licenseId ?? null)) {
+        return errorResponse('Selected upload server not found', 404);
+      }
+      uploadServerId = srv.id;
+    }
+  }
+
   let uploadRelayUrl = existing.upload_relay_url || '';
   if (Object.prototype.hasOwnProperty.call(body, 'upload_relay_url')) {
     try {
@@ -1397,7 +1457,7 @@ async function handleUpdatePage(request, env, auth, pageId) {
          media_folder_id = ?, media_folder_name = ?,
          timezone = ?, slots = ?, jitter_minutes = ?, daily_cap = ?,
          min_gap_minutes = ?, ramp_up_enabled = ?, ramp_start = ?, ramp_step_days = ?,
-         upload_relay_url = ?, encrypted_relay_secret = ?,
+         upload_server_id = ?, upload_relay_url = ?, encrypted_relay_secret = ?,
          status = ?, last_error = ?, updated_at = ?
        WHERE id = ?`
     ).bind(
@@ -1414,6 +1474,7 @@ async function handleUpdatePage(request, env, auth, pageId) {
       rampEnabled,
       rampStart,
       rampStepDays,
+      uploadServerId,
       uploadRelayUrl,
       encryptedRelaySecret,
       status,
@@ -1824,6 +1885,168 @@ async function handleDeleteLicense(env, licenseId) {
   return jsonResponse({ ok: true });
 }
 
+// --- Distributed Upload Servers Pool (Scoped per Workspace/License) ---
+
+async function verifyOwnedServer(env, auth, serverId) {
+  const row = await env.DB.prepare(`SELECT * FROM upload_servers WHERE id = ?`).bind(serverId).first();
+  if (!row || (row.license_id ?? null) !== (auth.licenseId ?? null)) {
+    return null;
+  }
+  return row;
+}
+
+async function handleListServers(env, auth) {
+  const srvScope = licenseScopeSql('us.license_id', auth.licenseId);
+  const pgScope = licenseScopeSql('pg.license_id', auth.licenseId);
+  const res = await env.DB.prepare(
+    `SELECT us.id, us.name, us.relay_url,
+            CASE WHEN COALESCE(us.encrypted_relay_secret, '') != '' THEN 1 ELSE 0 END AS has_secret,
+            us.created_at, us.updated_at,
+            (SELECT COUNT(*) FROM pages pg WHERE pg.upload_server_id = us.id AND ${pgScope.sql}) AS page_count
+     FROM upload_servers us
+     WHERE ${srvScope.sql}
+     ORDER BY us.name ASC, us.id DESC`
+  )
+    .bind(...pgScope.params, ...srvScope.params)
+    .all();
+
+  return jsonResponse({
+    servers: (res.results || []).map((s) => ({
+      id: Number(s.id),
+      name: s.name,
+      relay_url: s.relay_url,
+      has_secret: Boolean(s.has_secret),
+      page_count: Number(s.page_count || 0),
+      created_at: s.created_at,
+      updated_at: s.updated_at,
+    })),
+  });
+}
+
+async function handleCreateServer(request, env, auth) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse('Invalid JSON body', 400);
+
+  const name = typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
+  if (!name) return errorResponse('Server name is required', 400);
+
+  let relayUrl = '';
+  try {
+    relayUrl = validateRelayUrl(body.relay_url);
+  } catch (err) {
+    return errorResponse(err.message, 400);
+  }
+  if (!relayUrl) return errorResponse('Upload Server HTTPS URL is required', 400);
+
+  const rawSecret = typeof body.relay_secret === 'string' ? body.relay_secret.trim() : '';
+  const encryptedSecret = rawSecret ? await encryptText(rawSecret, env.ENCRYPTION_KEY) : null;
+  const nowIso = new Date().toISOString();
+
+  const insertRes = await env.DB.prepare(
+    `INSERT INTO upload_servers (license_id, name, relay_url, encrypted_relay_secret, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  )
+    .bind(auth.licenseId, name, relayUrl, encryptedSecret, nowIso, nowIso)
+    .run();
+
+  const newId = Number(insertRes.meta?.last_row_id);
+  await logEvent(env.DB, {
+    licenseId: auth.licenseId,
+    level: 'info',
+    eventType: 'upload_server_created',
+    message: `Added upload server "${name}" (${relayUrl})`,
+    details: { serverId: newId, relayUrl },
+  });
+
+  return jsonResponse(
+    {
+      server: {
+        id: newId,
+        name,
+        relay_url: relayUrl,
+        has_secret: Boolean(encryptedSecret),
+        page_count: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+    },
+    201
+  );
+}
+
+async function handleUpdateServer(request, env, auth, serverId) {
+  const existing = await verifyOwnedServer(env, auth, serverId);
+  if (!existing) return errorResponse('Upload server not found', 404);
+
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse('Invalid JSON body', 400);
+
+  const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : existing.name;
+  let relayUrl = existing.relay_url;
+  if (Object.prototype.hasOwnProperty.call(body, 'relay_url')) {
+    try {
+      relayUrl = validateRelayUrl(body.relay_url);
+    } catch (err) {
+      return errorResponse(err.message, 400);
+    }
+    if (!relayUrl) return errorResponse('Upload Server HTTPS URL is required', 400);
+  }
+
+  let encryptedSecret = existing.encrypted_relay_secret || null;
+  if (body.clear_secret === true) {
+    encryptedSecret = null;
+  } else if (typeof body.relay_secret === 'string' && body.relay_secret.trim()) {
+    encryptedSecret = await encryptText(body.relay_secret.trim(), env.ENCRYPTION_KEY);
+  }
+
+  const nowIso = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE upload_servers SET name = ?, relay_url = ?, encrypted_relay_secret = ?, updated_at = ? WHERE id = ?`
+    ).bind(name, relayUrl, encryptedSecret, nowIso, serverId),
+    prepareEventStmt(env.DB, {
+      licenseId: auth.licenseId,
+      level: 'info',
+      eventType: 'upload_server_updated',
+      message: `Updated upload server "${name}" (${relayUrl})`,
+      details: { serverId },
+    }),
+  ]);
+
+  return jsonResponse({
+    ok: true,
+    server: {
+      id: serverId,
+      name,
+      relay_url: relayUrl,
+      has_secret: Boolean(encryptedSecret),
+      updated_at: nowIso,
+    },
+  });
+}
+
+async function handleDeleteServer(env, auth, serverId) {
+  const existing = await verifyOwnedServer(env, auth, serverId);
+  if (!existing) return errorResponse('Upload server not found', 404);
+
+  const scope = licenseScopeSql('license_id', auth.licenseId);
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE pages SET upload_server_id = NULL WHERE upload_server_id = ? AND ${scope.sql}`).bind(
+      serverId,
+      ...scope.params
+    ),
+    env.DB.prepare(`DELETE FROM upload_servers WHERE id = ?`).bind(serverId),
+    prepareEventStmt(env.DB, {
+      licenseId: auth.licenseId,
+      level: 'info',
+      eventType: 'upload_server_deleted',
+      message: `Deleted upload server "${existing.name}"`,
+    }),
+  ]);
+
+  return jsonResponse({ ok: true });
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -2012,13 +2235,29 @@ export default {
           const owned = await verifyOwnedPage(env, auth, pageId);
           if (!owned) return errorResponse('Page not found', 404);
           const body = (await readJsonBody(request)) || {};
-          const relayUrl =
-            typeof body.upload_relay_url === 'string' && body.upload_relay_url.trim()
-              ? body.upload_relay_url.trim()
-              : owned.upload_relay_url || '';
-          let relaySecret = typeof body.upload_relay_secret === 'string' ? body.upload_relay_secret.trim() : '';
-          if (!relaySecret && owned.encrypted_relay_secret) {
-            relaySecret = await decryptText(owned.encrypted_relay_secret, env.ENCRYPTION_KEY).catch(() => '');
+          const reqServerId =
+            Object.prototype.hasOwnProperty.call(body, 'upload_server_id') && body.upload_server_id
+              ? Number(body.upload_server_id)
+              : null;
+
+          let relayUrl = '';
+          let relaySecret = '';
+          if (reqServerId) {
+            const srv = await verifyOwnedServer(env, auth, reqServerId);
+            if (!srv) return errorResponse('Upload server not found', 404);
+            relayUrl = srv.relay_url;
+            if (srv.encrypted_relay_secret) {
+              relaySecret = await decryptText(srv.encrypted_relay_secret, env.ENCRYPTION_KEY).catch(() => '');
+            }
+          } else {
+            relayUrl =
+              typeof body.upload_relay_url === 'string' && body.upload_relay_url.trim()
+                ? body.upload_relay_url.trim()
+                : owned.upload_relay_url || '';
+            relaySecret = typeof body.upload_relay_secret === 'string' ? body.upload_relay_secret.trim() : '';
+            if (!relaySecret && owned.encrypted_relay_secret) {
+              relaySecret = await decryptText(owned.encrypted_relay_secret, env.ENCRYPTION_KEY).catch(() => '');
+            }
           }
           try {
             const result = await testUploadRelay({ uploadRelayUrl: relayUrl, uploadRelaySecret: relaySecret });
@@ -2026,6 +2265,47 @@ export default {
           } catch (err) {
             return errorResponse(err.message, 400);
           }
+        }
+
+        if (path === '/api/servers' && method === 'GET') {
+          return handleListServers(env, auth);
+        }
+        if (path === '/api/servers' && method === 'POST') {
+          return handleCreateServer(request, env, auth);
+        }
+        if (path === '/api/servers/test' && method === 'POST') {
+          const body = (await readJsonBody(request)) || {};
+          try {
+            const result = await testUploadRelay({
+              uploadRelayUrl: typeof body.relay_url === 'string' ? body.relay_url.trim() : '',
+              uploadRelaySecret: typeof body.relay_secret === 'string' ? body.relay_secret.trim() : '',
+            });
+            return jsonResponse(result);
+          } catch (err) {
+            return errorResponse(err.message, 400);
+          }
+        }
+        if ((m = /^\/api\/servers\/(\d+)\/test$/.exec(path)) && method === 'POST') {
+          const srv = await verifyOwnedServer(env, auth, Number(m[1]));
+          if (!srv) return errorResponse('Upload server not found', 404);
+          const body = (await readJsonBody(request)) || {};
+          const relayUrl =
+            typeof body.relay_url === 'string' && body.relay_url.trim() ? body.relay_url.trim() : srv.relay_url;
+          let relaySecret = typeof body.relay_secret === 'string' ? body.relay_secret.trim() : '';
+          if (!relaySecret && body.clear_secret !== true && srv.encrypted_relay_secret) {
+            relaySecret = await decryptText(srv.encrypted_relay_secret, env.ENCRYPTION_KEY).catch(() => '');
+          }
+          try {
+            const result = await testUploadRelay({ uploadRelayUrl: relayUrl, uploadRelaySecret: relaySecret });
+            return jsonResponse(result);
+          } catch (err) {
+            return errorResponse(err.message, 400);
+          }
+        }
+        if ((m = /^\/api\/servers\/(\d+)$/.exec(path))) {
+          const serverId = Number(m[1]);
+          if (method === 'PATCH') return handleUpdateServer(request, env, auth, serverId);
+          if (method === 'DELETE') return handleDeleteServer(env, auth, serverId);
         }
 
         if (path === '/api/posts' && method === 'GET') {

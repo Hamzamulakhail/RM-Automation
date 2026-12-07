@@ -22,6 +22,7 @@ import {
   renderPickPagesModal,
   renderPostsView,
   renderQuickActionsSheet,
+  renderServersView,
   renderSettingsView,
   renderSkeletonGrid,
   renderStatusBadge,
@@ -53,8 +54,8 @@ const state = {
   maxPages: null,
   checkingAuth: true,
   initialLoading: false,
-  tab: 'dashboard', // dashboard | posts | accounts | pages | licenses | logs | settings
-  dashboard: { globalPause: false, ownerGlobalPause: false, pages: [], accounts: [], sparklines: null, needsAttentionCount: 0 },
+  tab: 'dashboard', // dashboard | posts | accounts | pages | servers | licenses | logs | settings
+  dashboard: { globalPause: false, ownerGlobalPause: false, pages: [], accounts: [], uploadServers: [], sparklines: null, needsAttentionCount: 0 },
   posts: [],
   postFilters: { status: '', pageId: '' },
   accounts: [],
@@ -85,6 +86,17 @@ const state = {
   fbOAuthBanner: '',
   googleBanner: '',
   googleError: '',
+  serverForm: {
+    editingId: null,
+    name: '',
+    relay_url: '',
+    relay_secret: '',
+    has_secret: false,
+    clear_secret: false,
+    error: '',
+    testResult: null,
+  },
+  serverTestResults: {},
 };
 
 let toastTimer = null;
@@ -107,6 +119,7 @@ function applyPreferences() {
     posts: 'navPosts',
     accounts: 'navAccounts',
     pages: 'navPages',
+    servers: 'navServers',
     licenses: 'navLicenses',
     logs: 'navLogs',
     settings: 'navSettings',
@@ -221,7 +234,7 @@ async function openDrawer(pageId, tab = 'schedule') {
     newSlotPeriod: 'PM',
     customCap: false,
     advOpen: false,
-    relayOpen: false,
+    relayMode: '',
     relaySecretInput: '',
     clearRelaySecret: false,
     relayTestResult: null,
@@ -251,6 +264,11 @@ async function openDrawer(pageId, tab = 'schedule') {
     state.drawer.page = pageRes.page;
     state.drawer.slots = loadedSlots;
     state.drawer.customCap = hasCustomCap;
+    state.drawer.relayMode = pageRes.page.upload_server_id
+      ? `server:${pageRes.page.upload_server_id}`
+      : pageRes.page.upload_relay_url
+        ? 'custom'
+        : '';
     state.drawer.blockedFiles = pageRes.blockedFiles || [];
     state.drawer.recentPlans = pageRes.recentPlans || [];
     state.drawer.recentEvents = pageRes.recentEvents || [];
@@ -329,6 +347,8 @@ function syncDrawerFormInputs() {
     p.ramp_up_enabled = Boolean(document.getElementById('editRampEnabled')?.checked);
     p.ramp_start = Number(document.getElementById('editRampStart')?.value ?? p.ramp_start);
     p.ramp_step_days = Number(document.getElementById('editRampStep')?.value ?? p.ramp_step_days);
+    const relaySel = document.getElementById('editUploadServerSelect');
+    if (relaySel) state.drawer.relayMode = relaySel.value;
     const relayUrlEl = document.getElementById('editRelayUrl');
     if (relayUrlEl) p.upload_relay_url = relayUrlEl.value.trim();
     const relaySecEl = document.getElementById('editRelaySecret');
@@ -351,6 +371,29 @@ function syncDrawerFormInputs() {
     p.media_folder_id = medSel.value;
     p.media_folder_name = medSel.selectedOptions?.[0]?.dataset?.name || p.media_folder_name;
   }
+}
+
+function syncServerFormInputs() {
+  const nameEl = document.getElementById('serverNameInput');
+  if (!nameEl) return;
+  state.serverForm.name = nameEl.value;
+  state.serverForm.relay_url = document.getElementById('serverUrlInput')?.value ?? state.serverForm.relay_url;
+  state.serverForm.relay_secret = document.getElementById('serverSecretInput')?.value ?? state.serverForm.relay_secret;
+  const clearCb = document.getElementById('serverClearSecretCb');
+  if (clearCb) state.serverForm.clear_secret = Boolean(clearCb.checked);
+}
+
+function resetServerForm() {
+  state.serverForm = {
+    editingId: null,
+    name: '',
+    relay_url: '',
+    relay_secret: '',
+    has_secret: false,
+    clear_secret: false,
+    error: '',
+    testResult: null,
+  };
 }
 
 function updateLiveScheduleSummaryInDom() {
@@ -626,7 +669,10 @@ function renderPagesTab() {
               : ''
           }
         </div>
-        <button class="btn btn-sm btn-primary" id="pagesGoAccountsBtn">${icons.plus()}<span>${esc(t('addPageAction'))}</span></button>
+        <div class="row-start">
+          <button class="btn btn-sm" id="pagesGoServersBtn">${icons.server()}<span>${esc(t('navServers'))}</span></button>
+          <button class="btn btn-sm btn-primary" id="pagesGoAccountsBtn">${icons.plus()}<span>${esc(t('addPageAction'))}</span></button>
+        </div>
       </div>
       ${
         pages.length === 0
@@ -668,6 +714,7 @@ function render() {
     { id: 'posts', label: t('navPosts'), icon: icons.posts() },
     { id: 'accounts', label: t('navAccounts'), icon: icons.accounts() },
     { id: 'pages', label: t('navPages'), icon: icons.pages() },
+    { id: 'servers', label: t('navServers'), icon: icons.server() },
     ...(isAdmin ? [{ id: 'licenses', label: t('navLicenses'), icon: icons.key() }] : []),
     { id: 'logs', label: t('navLogs'), icon: icons.logs() },
   ];
@@ -683,6 +730,8 @@ function render() {
     mainContent = renderAccountsView(state, state.lang, state.busy);
   } else if (state.tab === 'pages') {
     mainContent = renderPagesTab();
+  } else if (state.tab === 'servers') {
+    mainContent = renderServersView(state, state.lang, state.busy);
   } else if (state.tab === 'licenses' && isAdmin) {
     mainContent = renderLicensesView(state, state.lang, state.busy);
   } else if (state.tab === 'logs') {
@@ -804,14 +853,14 @@ function render() {
           <span class="bottom-nav-pill">${icons.pages()}</span>
           <span>${esc(t('navPages'))}</span>
         </button>
-        <button type="button" id="mobileMoreBtn" class="bottom-nav-item ${state.quickSheetOpen || ['licenses', 'logs', 'settings'].includes(state.tab) ? 'active' : ''}" aria-expanded="${state.quickSheetOpen ? 'true' : 'false'}">
+        <button type="button" id="mobileMoreBtn" class="bottom-nav-item ${state.quickSheetOpen || ['servers', 'licenses', 'logs', 'settings'].includes(state.tab) ? 'active' : ''}" aria-expanded="${state.quickSheetOpen ? 'true' : 'false'}">
           <span class="bottom-nav-pill">${icons.moreHorizontal()}</span>
           <span>${esc(t('navMore'))}</span>
         </button>
       </nav>
     </div>
 
-    ${renderPageDrawer(state.drawer, state.driveInfo, state.driveFolders, state.lang, state.busy)}
+    ${renderPageDrawer(state.drawer, state.driveInfo, state.driveFolders, state.dashboard.uploadServers || [], state.lang, state.busy)}
     ${renderPickPagesModal(state.modal, state.lang)}
     ${renderConfirmModal(state.confirm, state.lang)}
     ${renderQuickActionsSheet(state.quickSheetOpen, globalPaused, state.lang, isAdmin, {
@@ -960,7 +1009,9 @@ function bindEvents() {
     state.posts = [];
     state.driveInfo = null;
     state.driveFolders = null;
-    state.dashboard = { globalPause: false, ownerGlobalPause: false, pages: [], accounts: [], sparklines: null, needsAttentionCount: 0 };
+    state.dashboard = { globalPause: false, ownerGlobalPause: false, pages: [], accounts: [], uploadServers: [], sparklines: null, needsAttentionCount: 0 };
+    resetServerForm();
+    state.serverTestResults = {};
     state.tab = 'dashboard';
     state.drawer = null;
     state.modal = null;
@@ -1016,6 +1067,7 @@ function bindEvents() {
   });
 
   document.getElementById('emptyGoAccountsBtn')?.addEventListener('click', () => switchTab('accounts'));
+  document.getElementById('pagesGoServersBtn')?.addEventListener('click', () => switchTab('servers'));
   document.getElementById('pagesGoAccountsBtn')?.addEventListener('click', () => switchTab('accounts'));
   document.getElementById('globalPauseBtn')?.addEventListener('click', triggerGlobalPauseConfirm);
 
@@ -1238,11 +1290,58 @@ function bindEvents() {
         state.palette.open = false;
         state.quickSheetOpen = false;
         if (cmd === 'cmd-posts') switchTab('posts');
+        else if (cmd === 'cmd-servers') switchTab('servers');
         else if (cmd === 'cmd-pause') triggerGlobalPauseConfirm();
         else if (cmd === 'cmd-licenses') switchTab('licenses');
         else if (cmd === 'cmd-add-page') switchTab('accounts');
         else if (cmd === 'cmd-logs') switchTab('logs');
         else if (cmd === 'cmd-settings') switchTab('settings');
+      } else if (action === 'go-servers-from-drawer') {
+        state.drawer = null;
+        switchTab('servers');
+      } else if (action === 'edit-server') {
+        const srv = (state.dashboard.uploadServers || []).find((s) => s.id === id);
+        if (srv) {
+          state.serverForm = {
+            editingId: srv.id,
+            name: srv.name,
+            relay_url: srv.relay_url,
+            relay_secret: '',
+            has_secret: Boolean(srv.has_secret),
+            clear_secret: false,
+            error: '',
+            testResult: null,
+          };
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          document.getElementById('serverNameInput')?.focus();
+        }
+      } else if (action === 'test-saved-server') {
+        state.busy.add(`test-server:${id}`);
+        delete state.serverTestResults[id];
+        render();
+        try {
+          const res = await api(`/api/servers/${id}/test`, { method: 'POST', body: '{}' });
+          state.serverTestResults[id] = { ok: Boolean(res?.ok), message: t('relayTestOk') };
+        } catch (err) {
+          state.serverTestResults[id] = { ok: false, message: err.message };
+        } finally {
+          state.busy.delete(`test-server:${id}`);
+          render();
+        }
+      } else if (action === 'confirm-delete-server') {
+        state.confirm = {
+          title: t('confirmDeleteServerTitle'),
+          message: `${el.dataset.name || ''} — ${t('confirmDeleteServerBody')}`,
+          danger: true,
+          onConfirm: async () => {
+            await api(`/api/servers/${id}`, { method: 'DELETE' });
+            if (state.serverForm.editingId === id) resetServerForm();
+            delete state.serverTestResults[id];
+            await loadAllData();
+          },
+        };
+        render();
       } else if (action === 'mobile-refresh') {
         state.quickSheetOpen = false;
         await performRefresh();
@@ -1486,24 +1585,32 @@ function bindEvents() {
     if (state.drawer) state.drawer.advOpen = Boolean(e.target.open);
   });
 
-  document.getElementById('relayPanel')?.addEventListener('toggle', (e) => {
-    if (state.drawer) state.drawer.relayOpen = Boolean(e.target.open);
+  document.getElementById('editUploadServerSelect')?.addEventListener('change', (e) => {
+    if (!state.drawer) return;
+    syncDrawerFormInputs();
+    state.drawer.relayMode = e.target.value;
+    state.drawer.relayTestResult = null;
+    render();
   });
 
   document.getElementById('testRelayBtn')?.addEventListener('click', async () => {
     if (!state.drawer?.page) return;
     syncDrawerFormInputs();
     const p = state.drawer.page;
+    const mode = state.drawer.relayMode || '';
+    const payload = mode.startsWith('server:')
+      ? { upload_server_id: Number(mode.slice(7)) }
+      : {
+          upload_relay_url: (p.upload_relay_url || '').trim(),
+          upload_relay_secret: state.drawer.clearRelaySecret ? '' : (state.drawer.relaySecretInput || '').trim(),
+        };
     state.busy.add(`test-relay:${p.id}`);
     state.drawer.relayTestResult = null;
     render();
     try {
       const res = await api(`/api/pages/${p.id}/test-relay`, {
         method: 'POST',
-        body: JSON.stringify({
-          upload_relay_url: (p.upload_relay_url || '').trim(),
-          upload_relay_secret: state.drawer.clearRelaySecret ? '' : (state.drawer.relaySecretInput || '').trim(),
-        }),
+        body: JSON.stringify(payload),
       });
       if (state.drawer?.page?.id === p.id) {
         state.drawer.relayTestResult = {
@@ -1517,6 +1624,74 @@ function bindEvents() {
       }
     } finally {
       state.busy.delete(`test-relay:${p.id}`);
+      render();
+    }
+  });
+
+  document.getElementById('cancelEditServerBtn')?.addEventListener('click', () => {
+    resetServerForm();
+    render();
+  });
+
+  document.getElementById('testDraftServerBtn')?.addEventListener('click', async () => {
+    syncServerFormInputs();
+    state.busy.add('test-server-draft');
+    state.serverForm.error = '';
+    state.serverForm.testResult = null;
+    render();
+    try {
+      const editingId = state.serverForm.editingId;
+      const endpoint = editingId ? `/api/servers/${editingId}/test` : '/api/servers/test';
+      const res = await api(endpoint, {
+        method: 'POST',
+        body: JSON.stringify({
+          relay_url: (state.serverForm.relay_url || '').trim(),
+          relay_secret: (state.serverForm.relay_secret || '').trim(),
+          clear_secret: Boolean(state.serverForm.clear_secret),
+        }),
+      });
+      state.serverForm.testResult = { ok: Boolean(res?.ok), message: t('relayTestOk') };
+    } catch (err) {
+      state.serverForm.testResult = { ok: false, message: err.message };
+    } finally {
+      state.busy.delete('test-server-draft');
+      render();
+    }
+  });
+
+  document.getElementById('serverForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    syncServerFormInputs();
+    const editingId = state.serverForm.editingId;
+    state.serverForm.error = '';
+    state.serverForm.testResult = null;
+    state.busy.add('save-server');
+    render();
+    try {
+      const payload = {
+        name: (state.serverForm.name || '').trim(),
+        relay_url: (state.serverForm.relay_url || '').trim(),
+        relay_secret: (state.serverForm.relay_secret || '').trim(),
+        clear_secret: Boolean(state.serverForm.clear_secret),
+      };
+      if (editingId) {
+        await api(`/api/servers/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await api('/api/servers', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+      resetServerForm();
+      await loadAllData();
+      showToast(t(editingId ? 'serverUpdatedToast' : 'serverAddedToast'));
+    } catch (err) {
+      state.serverForm.error = err.message;
+    } finally {
+      state.busy.delete('save-server');
       render();
     }
   });
@@ -1567,6 +1742,25 @@ function bindEvents() {
     state.drawer.formError = '';
     state.busy.add(`save:${p.id}`);
     render();
+    const mode = state.drawer.relayMode || '';
+    const uploadPayload = mode.startsWith('server:')
+      ? {
+          upload_server_id: Number(mode.slice(7)),
+          upload_relay_url: '',
+          clear_relay_secret: true,
+        }
+      : mode === 'custom'
+        ? {
+            upload_server_id: null,
+            upload_relay_url: (p.upload_relay_url || '').trim(),
+            upload_relay_secret: (state.drawer.relaySecretInput || '').trim(),
+            clear_relay_secret: Boolean(state.drawer.clearRelaySecret),
+          }
+        : {
+            upload_server_id: null,
+            upload_relay_url: '',
+            clear_relay_secret: true,
+          };
     try {
       await api(`/api/pages/${p.id}`, {
         method: 'PATCH',
@@ -1582,18 +1776,31 @@ function bindEvents() {
           ramp_up_enabled: p.ramp_up_enabled,
           ramp_start: p.ramp_start,
           ramp_step_days: p.ramp_step_days,
-          upload_relay_url: (p.upload_relay_url || '').trim(),
-          upload_relay_secret: (state.drawer.relaySecretInput || '').trim(),
-          clear_relay_secret: Boolean(state.drawer.clearRelaySecret),
+          ...uploadPayload,
         }),
       });
       if (state.drawer?.page?.id === p.id) {
-        if ((state.drawer.relaySecretInput || '').trim()) {
-          p.has_upload_relay_secret = true;
-          state.drawer.relaySecretInput = '';
-        }
-        if (state.drawer.clearRelaySecret || !(p.upload_relay_url || '').trim()) {
+        if (mode.startsWith('server:')) {
+          p.upload_server_id = Number(mode.slice(7));
+          p.upload_relay_url = '';
           p.has_upload_relay_secret = false;
+          state.drawer.relaySecretInput = '';
+          state.drawer.clearRelaySecret = false;
+        } else if (mode === 'custom') {
+          p.upload_server_id = null;
+          if ((state.drawer.relaySecretInput || '').trim()) {
+            p.has_upload_relay_secret = true;
+            state.drawer.relaySecretInput = '';
+          }
+          if (state.drawer.clearRelaySecret || !(p.upload_relay_url || '').trim()) {
+            p.has_upload_relay_secret = false;
+            state.drawer.clearRelaySecret = false;
+          }
+        } else {
+          p.upload_server_id = null;
+          p.upload_relay_url = '';
+          p.has_upload_relay_secret = false;
+          state.drawer.relaySecretInput = '';
           state.drawer.clearRelaySecret = false;
         }
       }
@@ -1688,7 +1895,7 @@ async function init() {
   const googleConnected = url.searchParams.get('google_connected');
   const googleError = url.searchParams.get('google_error');
 
-  if (tabParam && ['dashboard', 'posts', 'accounts', 'pages', 'licenses', 'logs', 'settings'].includes(tabParam)) {
+  if (tabParam && ['dashboard', 'posts', 'accounts', 'pages', 'servers', 'licenses', 'logs', 'settings'].includes(tabParam)) {
     state.tab = tabParam;
   }
   if (fbError) {
