@@ -22,12 +22,15 @@ import {
   renderPickPagesModal,
   renderPostsView,
   renderQuickActionsSheet,
+  renderRepostQueueModal,
+  renderRepostView,
   renderServersView,
   renderSettingsView,
   renderSkeletonGrid,
   renderStatusBadge,
   renderSummaryTiles,
 } from './js/components.js';
+import { closeAllCustomSelects, enhanceCustomSelects } from './js/dropdown.js';
 import { translate } from './js/i18n.js';
 import { icons, illustrations } from './js/icons.js';
 
@@ -97,6 +100,33 @@ const state = {
     testResult: null,
   },
   serverTestResults: {},
+  repostEngine: { configured: false, engine_url: '', has_secret: false, updated_at: null },
+  repostEngineForm: {
+    engine_url: '',
+    engine_secret: '',
+    clear_secret: false,
+    error: '',
+    testResult: null,
+  },
+  repostSources: [],
+  repostForm: {
+    editingId: null,
+    name: '',
+    source_url: '',
+    page_id: '',
+    sort_order: 'viral',
+    max_duration_sec: 300,
+    caption_mode: 'clean_original',
+    custom_caption: '',
+    slots: ['09:00', '15:00', '21:00'],
+    newSlotHour: 9,
+    newSlotMinute: 0,
+    newSlotPeriod: 'AM',
+    jitter_minutes: 10,
+    daily_cap: 3,
+    status: 'active',
+    error: '',
+  },
 };
 
 let toastTimer = null;
@@ -120,6 +150,7 @@ function applyPreferences() {
     accounts: 'navAccounts',
     pages: 'navPages',
     servers: 'navServers',
+    repost: 'navRepost',
     licenses: 'navLicenses',
     logs: 'navLogs',
     settings: 'navSettings',
@@ -190,6 +221,17 @@ async function loadAllData() {
     await loadPosts();
   } else if (state.tab === 'logs') {
     await loadEvents();
+  } else if (state.tab === 'repost') {
+    await loadRepostSources();
+  }
+}
+
+async function loadRepostSources() {
+  const res = await api('/api/repost/sources');
+  state.repostEngine = res.engine || { configured: false, engine_url: '', has_secret: false, updated_at: null };
+  state.repostSources = res.sources || [];
+  if (!state.repostEngineForm.engine_url && state.repostEngine.engine_url) {
+    state.repostEngineForm.engine_url = state.repostEngine.engine_url;
   }
 }
 
@@ -394,6 +436,81 @@ function resetServerForm() {
     error: '',
     testResult: null,
   };
+}
+
+function syncRepostEngineFormInputs() {
+  const urlEl = document.getElementById('repostEngineUrlInput');
+  if (!urlEl) return;
+  state.repostEngineForm.engine_url = urlEl.value;
+  state.repostEngineForm.engine_secret = document.getElementById('repostEngineSecretInput')?.value ?? '';
+  const clearCb = document.getElementById('repostClearSecretCb');
+  if (clearCb) state.repostEngineForm.clear_secret = Boolean(clearCb.checked);
+}
+
+function syncRepostFormInputs() {
+  const urlEl = document.getElementById('repostUrlInput');
+  if (!urlEl) return;
+  state.repostForm.source_url = urlEl.value;
+  state.repostForm.name = document.getElementById('repostNameInput')?.value ?? state.repostForm.name;
+  state.repostForm.page_id = document.getElementById('repostPageSelect')?.value ?? state.repostForm.page_id;
+  state.repostForm.sort_order = document.getElementById('repostSortSelect')?.value ?? state.repostForm.sort_order;
+  state.repostForm.max_duration_sec = Number(
+    document.getElementById('repostDurationSelect')?.value ?? state.repostForm.max_duration_sec ?? 300
+  );
+  state.repostForm.caption_mode =
+    document.getElementById('repostCaptionModeSelect')?.value ?? state.repostForm.caption_mode;
+  state.repostForm.status = document.getElementById('repostStatusSelect')?.value ?? state.repostForm.status;
+  const customCapEl = document.getElementById('repostCustomCaptionInput');
+  if (customCapEl) state.repostForm.custom_caption = customCapEl.value;
+  const jitterEl = document.getElementById('repostJitterInput');
+  if (jitterEl) state.repostForm.jitter_minutes = Number(jitterEl.value ?? 10);
+  const capEl = document.getElementById('repostCapInput');
+  if (capEl) state.repostForm.daily_cap = Number(capEl.value ?? 3);
+  const hrEl = document.getElementById('repostSlotHour');
+  if (hrEl) state.repostForm.newSlotHour = Number(hrEl.value);
+  const minEl = document.getElementById('repostSlotMinute');
+  if (minEl) state.repostForm.newSlotMinute = Number(minEl.value);
+}
+
+function resetRepostForm() {
+  const firstPageId = state.dashboard?.pages?.[0]?.id ? String(state.dashboard.pages[0].id) : '';
+  state.repostForm = {
+    editingId: null,
+    name: '',
+    source_url: '',
+    page_id: firstPageId,
+    sort_order: 'viral',
+    max_duration_sec: 300,
+    caption_mode: 'clean_original',
+    custom_caption: '',
+    slots: ['09:00', '15:00', '21:00'],
+    newSlotHour: 9,
+    newSlotMinute: 0,
+    newSlotPeriod: 'AM',
+    jitter_minutes: 10,
+    daily_cap: 3,
+    status: 'active',
+    error: '',
+  };
+}
+
+async function openRepostQueueModal(sourceId, sourceName) {
+  state.modal = { type: 'repostQueue', sourceId, sourceName, loading: true, items: [], error: '' };
+  render();
+  try {
+    const res = await api(`/api/repost/sources/${sourceId}/queue`);
+    state.modal = {
+      type: 'repostQueue',
+      sourceId,
+      sourceName: res.source?.name || sourceName,
+      loading: false,
+      items: res.items || [],
+      error: '',
+    };
+  } catch (err) {
+    state.modal = { type: 'repostQueue', sourceId, sourceName, loading: false, items: [], error: err.message };
+  }
+  render();
 }
 
 function updateLiveScheduleSummaryInDom() {
@@ -601,15 +718,15 @@ function renderDashboard() {
               ${icons.search()}
               <input id="dashSearchInput" class="input" type="search" placeholder="${esc(t('searchPagesPlaceholder'))}" value="${esc(state.dashFilters.search)}" />
             </div>
-            <select id="dashFilterAccount" class="select" aria-label="${esc(t('accountLabel'))}">
-              <option value="">${esc(t('filterAllAccounts'))}</option>
-              ${accounts.map((a) => `<option value="${a.id}" ${state.dashFilters.accountId === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
+            <select id="dashFilterAccount" class="select" data-search="1" aria-label="${esc(t('accountLabel'))}">
+              <option value="" data-icon="accounts">${esc(t('filterAllAccounts'))}</option>
+              ${accounts.map((a) => `<option value="${a.id}" data-icon="accounts" ${state.dashFilters.accountId === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
             </select>
             <select id="dashSortSelect" class="select" aria-label="${esc(t('sortLabel'))}">
-              <option value="next" ${state.dashFilters.sort === 'next' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortNext'))}</option>
-              <option value="name" ${state.dashFilters.sort === 'name' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortName'))}</option>
-              <option value="status" ${state.dashFilters.sort === 'status' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortStatus'))}</option>
-              <option value="posted" ${state.dashFilters.sort === 'posted' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortPosted'))}</option>
+              <option value="next" data-icon="clock" ${state.dashFilters.sort === 'next' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortNext'))}</option>
+              <option value="name" data-icon="pages" ${state.dashFilters.sort === 'name' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortName'))}</option>
+              <option value="status" data-icon="zap" ${state.dashFilters.sort === 'status' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortStatus'))}</option>
+              <option value="posted" data-icon="flame" ${state.dashFilters.sort === 'posted' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortPosted'))}</option>
             </select>
           </div>
           <div class="chip-row" role="group" aria-label="${esc(t('pageStatusLabel'))}">
@@ -695,6 +812,7 @@ function renderPagesTab() {
 
 function render() {
   applyPreferences();
+  closeAllCustomSelects();
   const root = document.getElementById('app');
 
   if (state.checkingAuth) {
@@ -715,6 +833,7 @@ function render() {
     { id: 'accounts', label: t('navAccounts'), icon: icons.accounts() },
     { id: 'pages', label: t('navPages'), icon: icons.pages() },
     { id: 'servers', label: t('navServers'), icon: icons.server() },
+    { id: 'repost', label: t('navRepost'), icon: icons.repeat() },
     ...(isAdmin ? [{ id: 'licenses', label: t('navLicenses'), icon: icons.key() }] : []),
     { id: 'logs', label: t('navLogs'), icon: icons.logs() },
   ];
@@ -732,6 +851,8 @@ function render() {
     mainContent = renderPagesTab();
   } else if (state.tab === 'servers') {
     mainContent = renderServersView(state, state.lang, state.busy);
+  } else if (state.tab === 'repost') {
+    mainContent = renderRepostView(state, state.lang, state.busy);
   } else if (state.tab === 'licenses' && isAdmin) {
     mainContent = renderLicensesView(state, state.lang, state.busy);
   } else if (state.tab === 'logs') {
@@ -853,7 +974,7 @@ function render() {
           <span class="bottom-nav-pill">${icons.pages()}</span>
           <span>${esc(t('navPages'))}</span>
         </button>
-        <button type="button" id="mobileMoreBtn" class="bottom-nav-item ${state.quickSheetOpen || ['servers', 'licenses', 'logs', 'settings'].includes(state.tab) ? 'active' : ''}" aria-expanded="${state.quickSheetOpen ? 'true' : 'false'}">
+        <button type="button" id="mobileMoreBtn" class="bottom-nav-item ${state.quickSheetOpen || ['repost', 'servers', 'licenses', 'logs', 'settings'].includes(state.tab) ? 'active' : ''}" aria-expanded="${state.quickSheetOpen ? 'true' : 'false'}">
           <span class="bottom-nav-pill">${icons.moreHorizontal()}</span>
           <span>${esc(t('navMore'))}</span>
         </button>
@@ -862,6 +983,7 @@ function render() {
 
     ${renderPageDrawer(state.drawer, state.driveInfo, state.driveFolders, state.dashboard.uploadServers || [], state.lang, state.busy)}
     ${renderPickPagesModal(state.modal, state.lang)}
+    ${renderRepostQueueModal(state.modal, state.lang, state.busy)}
     ${renderConfirmModal(state.confirm, state.lang)}
     ${renderQuickActionsSheet(state.quickSheetOpen, globalPaused, state.lang, isAdmin, {
       workspaceLabel: workspaceBadgeText,
@@ -873,6 +995,7 @@ function render() {
 
   runCountUps();
   bindEvents();
+  enhanceCustomSelects();
 }
 
 function switchTab(nextTab) {
@@ -884,6 +1007,8 @@ function switchTab(nextTab) {
       await loadPosts().catch((e) => showToast(e.message));
     } else if (nextTab === 'logs') {
       await loadEvents().catch((e) => showToast(e.message));
+    } else if (nextTab === 'repost') {
+      await loadRepostSources().catch((e) => showToast(e.message));
     }
     render();
   });
@@ -1012,6 +1137,10 @@ function bindEvents() {
     state.dashboard = { globalPause: false, ownerGlobalPause: false, pages: [], accounts: [], uploadServers: [], sparklines: null, needsAttentionCount: 0 };
     resetServerForm();
     state.serverTestResults = {};
+    state.repostEngine = { configured: false, engine_url: '', has_secret: false, updated_at: null };
+    state.repostEngineForm = { engine_url: '', engine_secret: '', clear_secret: false, error: '', testResult: null };
+    state.repostSources = [];
+    resetRepostForm();
     state.tab = 'dashboard';
     state.drawer = null;
     state.modal = null;
@@ -1290,6 +1419,7 @@ function bindEvents() {
         state.palette.open = false;
         state.quickSheetOpen = false;
         if (cmd === 'cmd-posts') switchTab('posts');
+        else if (cmd === 'cmd-repost') switchTab('repost');
         else if (cmd === 'cmd-servers') switchTab('servers');
         else if (cmd === 'cmd-pause') triggerGlobalPauseConfirm();
         else if (cmd === 'cmd-licenses') switchTab('licenses');
@@ -1299,6 +1429,154 @@ function bindEvents() {
       } else if (action === 'go-servers-from-drawer') {
         state.drawer = null;
         switchTab('servers');
+      } else if (action === 'go-accounts-from-repost') {
+        switchTab('accounts');
+      } else if (action === 'set-repost-period') {
+        syncRepostFormInputs();
+        state.repostForm.newSlotPeriod = el.dataset.val === 'AM' ? 'AM' : 'PM';
+        render();
+      } else if (action === 'quick-add-repost-slot') {
+        syncRepostFormInputs();
+        const slotVal = el.dataset.slot;
+        if (slotVal && !state.repostForm.slots.includes(slotVal)) {
+          state.repostForm.slots.push(slotVal);
+          state.repostForm.slots.sort();
+          render();
+        }
+      } else if (action === 'remove-repost-slot') {
+        syncRepostFormInputs();
+        if (state.repostForm.slots.length > 1) {
+          state.repostForm.slots.splice(Number(el.dataset.idx), 1);
+          render();
+        }
+      } else if (action === 'edit-repost-source') {
+        const src = state.repostSources.find((x) => x.id === id);
+        if (src) {
+          let parsedSlots = ['09:00', '15:00', '21:00'];
+          if (Array.isArray(src.slots)) {
+            parsedSlots = src.slots;
+          } else {
+            try {
+              parsedSlots = JSON.parse(src.slots || '[]');
+            } catch {
+              parsedSlots = ['09:00', '15:00', '21:00'];
+            }
+          }
+          state.repostForm = {
+            editingId: src.id,
+            name: src.name || '',
+            source_url: src.source_url || '',
+            page_id: String(src.page_id || ''),
+            sort_order: src.sort_order || 'viral',
+            max_duration_sec: Number(src.max_duration_sec || 300),
+            caption_mode: src.caption_mode || 'clean_original',
+            custom_caption: src.custom_caption || '',
+            slots: Array.isArray(parsedSlots) && parsedSlots.length > 0 ? parsedSlots : ['09:00', '15:00', '21:00'],
+            newSlotHour: 9,
+            newSlotMinute: 0,
+            newSlotPeriod: 'AM',
+            jitter_minutes: Number(src.jitter_minutes ?? 10),
+            daily_cap: Number(src.daily_cap ?? 3),
+            status: src.status === 'paused' ? 'paused' : 'active',
+            error: '',
+          };
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          document.getElementById('repostUrlInput')?.focus();
+        }
+      } else if (action === 'sync-repost-source') {
+        state.busy.add(`repost-sync:${id}`);
+        render();
+        try {
+          const res = await api(`/api/repost/sources/${id}/sync`, { method: 'POST', body: '{}' });
+          await loadRepostSources();
+          showToast(t('repostSyncDoneToast', { n: res.inserted || 0 }));
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          state.busy.delete(`repost-sync:${id}`);
+          render();
+        }
+      } else if (action === 'open-repost-queue') {
+        await openRepostQueueModal(id, el.dataset.name || '');
+      } else if (action === 'skip-repost-item') {
+        const mode = el.dataset.mode === 'requeue' ? 'requeue' : 'skip';
+        state.busy.add(`skip-repost-item:${id}`);
+        render();
+        try {
+          await api(`/api/repost/queue/${id}/skip`, {
+            method: 'POST',
+            body: JSON.stringify({ action: mode }),
+          });
+          if (state.modal?.type === 'repostQueue') {
+            await openRepostQueueModal(state.modal.sourceId, state.modal.sourceName);
+          }
+          await loadRepostSources().catch(() => {});
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          state.busy.delete(`skip-repost-item:${id}`);
+          render();
+        }
+      } else if (action === 'toggle-repost-pause') {
+        const currentlyPaused = el.dataset.paused === '1';
+        state.busy.add(`repost-pause:${id}`);
+        render();
+        try {
+          await api(`/api/repost/sources/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status: currentlyPaused ? 'active' : 'paused' }),
+          });
+          await loadRepostSources();
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          state.busy.delete(`repost-pause:${id}`);
+          render();
+        }
+      } else if (action === 'retry-repost-failed') {
+        state.busy.add(`repost-retry:${id}`);
+        render();
+        try {
+          await api(`/api/repost/sources/${id}/retry-failed`, { method: 'POST', body: '{}' });
+          await loadRepostSources();
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          state.busy.delete(`repost-retry:${id}`);
+          render();
+        }
+      } else if (action === 'confirm-repost-now') {
+        state.confirm = {
+          title: t('confirmRepostNowTitle'),
+          message: `${el.dataset.name || ''} — ${t('confirmRepostNowBody')}`,
+          danger: false,
+          onConfirm: async () => {
+            state.busy.add(`repost-post:${id}`);
+            render();
+            try {
+              const res = await api(`/api/repost/sources/${id}/post-now`, { method: 'POST', body: '{}' });
+              await loadRepostSources();
+              showToast(res.status === 'posted' ? `${t('slot_posted')} (${res.title || ''})` : res.error || res.status);
+            } finally {
+              state.busy.delete(`repost-post:${id}`);
+              render();
+            }
+          },
+        };
+        render();
+      } else if (action === 'confirm-delete-repost') {
+        state.confirm = {
+          title: t('confirmDeleteRepostTitle'),
+          message: `${el.dataset.name || ''} — ${t('confirmDeleteRepostBody')}`,
+          danger: true,
+          onConfirm: async () => {
+            await api(`/api/repost/sources/${id}`, { method: 'DELETE' });
+            if (state.repostForm.editingId === id) resetRepostForm();
+            await loadRepostSources();
+          },
+        };
+        render();
       } else if (action === 'edit-server') {
         const srv = (state.dashboard.uploadServers || []).find((s) => s.id === id);
         if (srv) {
@@ -1696,6 +1974,128 @@ function bindEvents() {
     }
   });
 
+  // Repost Engine & Source Form Handlers
+  document.getElementById('testRepostEngineBtn')?.addEventListener('click', async () => {
+    syncRepostEngineFormInputs();
+    state.busy.add('test-repost-engine');
+    state.repostEngineForm.error = '';
+    state.repostEngineForm.testResult = null;
+    render();
+    try {
+      const res = await api('/api/repost/engine/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          engine_url: (state.repostEngineForm.engine_url || '').trim(),
+          engine_secret: (state.repostEngineForm.engine_secret || '').trim(),
+          clear_secret: Boolean(state.repostEngineForm.clear_secret),
+        }),
+      });
+      state.repostEngineForm.testResult = {
+        ok: Boolean(res?.ok),
+        message: t('repostEngineTestOk', { version: res?.ytdlpVersion || 'yt-dlp' }),
+      };
+    } catch (err) {
+      state.repostEngineForm.testResult = { ok: false, message: err.message };
+    } finally {
+      state.busy.delete('test-repost-engine');
+      render();
+    }
+  });
+
+  document.getElementById('repostEngineForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    syncRepostEngineFormInputs();
+    state.busy.add('save-repost-engine');
+    state.repostEngineForm.error = '';
+    state.repostEngineForm.testResult = null;
+    render();
+    try {
+      const res = await api('/api/repost/engine', {
+        method: 'PUT',
+        body: JSON.stringify({
+          engine_url: (state.repostEngineForm.engine_url || '').trim(),
+          engine_secret: (state.repostEngineForm.engine_secret || '').trim(),
+          clear_secret: Boolean(state.repostEngineForm.clear_secret),
+        }),
+      });
+      state.repostEngine = res;
+      state.repostEngineForm.engine_secret = '';
+      state.repostEngineForm.clear_secret = false;
+      showToast(t('repostEngineSavedToast'));
+    } catch (err) {
+      state.repostEngineForm.error = err.message;
+    } finally {
+      state.busy.delete('save-repost-engine');
+      render();
+    }
+  });
+
+  document.getElementById('cancelEditRepostBtn')?.addEventListener('click', () => {
+    resetRepostForm();
+    render();
+  });
+
+  document.getElementById('repostCaptionModeSelect')?.addEventListener('change', () => {
+    syncRepostFormInputs();
+    render();
+  });
+
+  document.getElementById('addRepostSlotBtn')?.addEventListener('click', () => {
+    syncRepostFormInputs();
+    const hour12 = Number(document.getElementById('repostSlotHour')?.value || state.repostForm.newSlotHour || 9);
+    const minute = Number(document.getElementById('repostSlotMinute')?.value ?? state.repostForm.newSlotMinute ?? 0);
+    const val = to24hHHMM(hour12, minute, state.repostForm.newSlotPeriod || 'AM');
+    if (val && !state.repostForm.slots.includes(val)) {
+      state.repostForm.slots.push(val);
+      state.repostForm.slots.sort();
+      render();
+    }
+  });
+
+  document.getElementById('repostSourceForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    syncRepostFormInputs();
+    const rf = state.repostForm;
+    const editingId = rf.editingId;
+    rf.error = '';
+    state.busy.add('save-repost-source');
+    render();
+    try {
+      const payload = {
+        name: (rf.name || '').trim(),
+        source_url: (rf.source_url || '').trim(),
+        page_id: Number(rf.page_id || state.dashboard?.pages?.[0]?.id),
+        sort_order: rf.sort_order || 'viral',
+        max_duration_sec: Number(rf.max_duration_sec || 300),
+        caption_mode: rf.caption_mode || 'clean_original',
+        custom_caption: (rf.custom_caption || '').trim(),
+        slots: Array.isArray(rf.slots) && rf.slots.length > 0 ? rf.slots : ['09:00', '15:00', '21:00'],
+        jitter_minutes: Number(rf.jitter_minutes ?? 10),
+        daily_cap: Number(rf.daily_cap ?? 3),
+        status: rf.status || 'active',
+      };
+      if (editingId) {
+        await api(`/api/repost/sources/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await api('/api/repost/sources', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      }
+      resetRepostForm();
+      await loadRepostSources();
+      showToast(t(editingId ? 'repostUpdatedToast' : 'repostAddedToast'));
+    } catch (err) {
+      state.repostForm.error = err.message;
+    } finally {
+      state.busy.delete('save-repost-source');
+      render();
+    }
+  });
+
   ['editJitter', 'editMinGap', 'editRampEnabled', 'editRampStart', 'editRampStep'].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', updateLiveScheduleSummaryInDom);
     document.getElementById(id)?.addEventListener('change', updateLiveScheduleSummaryInDom);
@@ -1869,6 +2269,10 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key !== 'Escape') return;
+  if (document.getElementById('csPortal')?.children.length) {
+    closeAllCustomSelects();
+    return;
+  }
   if (state.palette.open) {
     state.palette.open = false;
     render();
@@ -1895,7 +2299,7 @@ async function init() {
   const googleConnected = url.searchParams.get('google_connected');
   const googleError = url.searchParams.get('google_error');
 
-  if (tabParam && ['dashboard', 'posts', 'accounts', 'pages', 'servers', 'licenses', 'logs', 'settings'].includes(tabParam)) {
+  if (tabParam && ['dashboard', 'posts', 'accounts', 'pages', 'servers', 'repost', 'licenses', 'logs', 'settings'].includes(tabParam)) {
     state.tab = tabParam;
   }
   if (fbError) {

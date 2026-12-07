@@ -547,8 +547,8 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
           <div class="field">
             <label for="editPageStatus">${esc(t('pageStatusLabel'))}</label>
             <select id="editPageStatus" class="select">
-              <option value="active" ${p.status === 'active' ? 'selected' : ''}>${esc(t('status_active'))}</option>
-              <option value="paused" ${p.status === 'paused' ? 'selected' : ''}>${esc(t('status_paused'))}</option>
+              <option value="active" data-icon="check" data-tone="emerald" ${p.status === 'active' ? 'selected' : ''}>${esc(t('status_active'))}</option>
+              <option value="paused" data-icon="pause" data-tone="amber" ${p.status === 'paused' ? 'selected' : ''}>${esc(t('status_paused'))}</option>
             </select>
           </div>
         </div>
@@ -556,9 +556,9 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
         <div class="form-grid form-grid-2">
           <div class="field">
             <label for="editTzSelect">${esc(t('timezoneLabel'))}</label>
-            <select id="editTzSelect" class="select ltr">
-              ${COMMON_TIMEZONES.map((tz) => `<option value="${esc(tz)}" ${p.timezone === tz ? 'selected' : ''}>${esc(tz)}</option>`).join('')}
-              <option value="__custom__" ${isCustomTz ? 'selected' : ''}>${esc(t('customTzOption'))}</option>
+            <select id="editTzSelect" class="select ltr" data-search="1" data-icon="clock">
+              ${COMMON_TIMEZONES.map((tz) => `<option value="${esc(tz)}" data-icon="clock" ${p.timezone === tz ? 'selected' : ''}>${esc(tz)}</option>`).join('')}
+              <option value="__custom__" data-icon="globe" ${isCustomTz ? 'selected' : ''}>${esc(t('customTzOption'))}</option>
             </select>
           </div>
           <div class="field" id="customTzWrap" style="${isCustomTz ? '' : 'display:none'}">
@@ -673,17 +673,17 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
             const selectedServer = selectedServerId ? servers.find((s) => s.id === selectedServerId) : null;
 
             return `
-              <select id="editUploadServerSelect" class="select">
-                <option value="" ${mode === '' ? 'selected' : ''}>${esc(t('relayDirectDefault'))}</option>
+              <select id="editUploadServerSelect" class="select" data-search="1">
+                <option value="" data-icon="globe" data-tone="emerald" ${mode === '' ? 'selected' : ''}>${esc(t('relayDirectDefault'))}</option>
                 ${servers
                   .map(
                     (s) => `
-                  <option value="server:${s.id}" ${mode === `server:${s.id}` ? 'selected' : ''}>
-                    ${esc(s.name)} — ${esc(s.relay_url.replace(/^https?:\/\//, ''))}
+                  <option value="server:${s.id}" data-icon="server" data-tone="sky" data-sub="${esc(s.relay_url.replace(/^https?:\/\//, ''))}" ${mode === `server:${s.id}` ? 'selected' : ''}>
+                    ${esc(s.name)}
                   </option>`
                   )
                   .join('')}
-                <option value="custom" ${mode === 'custom' ? 'selected' : ''}>${esc(t('relayCustomOption'))}</option>
+                <option value="custom" data-icon="zap" data-tone="amber" ${mode === 'custom' ? 'selected' : ''}>${esc(t('relayCustomOption'))}</option>
               </select>
 
               ${
@@ -798,19 +798,19 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
 
           <div class="field">
             <label for="editCaptionsFolder">${esc(t('captionsFolderLabel'))}</label>
-            <select id="editCaptionsFolder" class="select">
+            <select id="editCaptionsFolder" class="select" data-search="1" data-icon="folder">
               <option value="">${esc(t('selectFolderOption'))}</option>
-              ${p.captions_folder_id && !capObj ? `<option value="${esc(p.captions_folder_id)}" selected>${esc(p.captions_folder_name || p.captions_folder_id)}</option>` : ''}
-              ${folders.map((f) => `<option value="${esc(f.id)}" data-name="${esc(f.name)}" ${p.captions_folder_id === f.id ? 'selected' : ''}>${esc(f.name)}${f.canEdit ? '' : ' (View-only)'}</option>`).join('')}
+              ${p.captions_folder_id && !capObj ? `<option value="${esc(p.captions_folder_id)}" data-icon="folder" selected>${esc(p.captions_folder_name || p.captions_folder_id)}</option>` : ''}
+              ${folders.map((f) => `<option value="${esc(f.id)}" data-name="${esc(f.name)}" data-icon="folder" data-tone="${f.canEdit ? 'emerald' : 'amber'}" ${p.captions_folder_id === f.id ? 'selected' : ''}>${esc(f.name)}${f.canEdit ? '' : ' (View-only)'}</option>`).join('')}
             </select>
           </div>
 
           <div class="field">
             <label for="editMediaFolder">${esc(t('mediaFolderLabel'))}</label>
-            <select id="editMediaFolder" class="select">
+            <select id="editMediaFolder" class="select" data-search="1" data-icon="folder">
               <option value="">${esc(t('selectFolderOption'))}</option>
-              ${p.media_folder_id && !medObj ? `<option value="${esc(p.media_folder_id)}" selected>${esc(p.media_folder_name || p.media_folder_id)}</option>` : ''}
-              ${folders.map((f) => `<option value="${esc(f.id)}" data-name="${esc(f.name)}" ${p.media_folder_id === f.id ? 'selected' : ''}>${esc(f.name)}${f.canEdit ? '' : ' (View-only)'}</option>`).join('')}
+              ${p.media_folder_id && !medObj ? `<option value="${esc(p.media_folder_id)}" data-icon="folder" selected>${esc(p.media_folder_name || p.media_folder_id)}</option>` : ''}
+              ${folders.map((f) => `<option value="${esc(f.id)}" data-name="${esc(f.name)}" data-icon="folder" data-tone="${f.canEdit ? 'emerald' : 'amber'}" ${p.media_folder_id === f.id ? 'selected' : ''}>${esc(f.name)}${f.canEdit ? '' : ' (View-only)'}</option>`).join('')}
             </select>
           </div>
 
@@ -1050,9 +1050,9 @@ export function renderPostsView(state, lang, busyMap) {
             </div>
           </div>
 
-          <select id="postFilterPage" class="select posts-page-filter" aria-label="${esc(t('filterPage'))}">
-            <option value="">${esc(t('allPages'))}</option>
-            ${pages.map((p) => `<option value="${p.id}" ${f.pageId === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+          <select id="postFilterPage" class="select posts-page-filter" data-search="1" aria-label="${esc(t('filterPage'))}">
+            <option value="" data-icon="pages">${esc(t('allPages'))}</option>
+            ${pages.map((p) => `<option value="${p.id}" data-icon="pages" data-sub="${esc(p.account_name || '')}" ${f.pageId === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
           </select>
         </div>
       </div>
@@ -1440,6 +1440,502 @@ export function renderServersView(state, lang, busyMap) {
   `;
 }
 
+function formatCompactViews(v) {
+  const n = Number(v || 0);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return String(Math.round(n));
+}
+
+function formatDurationSec(sec) {
+  const s = Math.max(0, Math.round(Number(sec || 0)));
+  if (!s) return '';
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function platformLabel(p) {
+  if (p === 'youtube') return 'YouTube';
+  if (p === 'tiktok') return 'TikTok';
+  if (p === 'instagram') return 'Instagram';
+  if (p === 'facebook') return 'Facebook';
+  return 'Web';
+}
+
+export function renderRepostView(state, lang, busyMap) {
+  const t = (k, v) => translate(lang, k, v);
+  const engine = state.repostEngine || { configured: false, engine_url: '', has_secret: false };
+  const ef = state.repostEngineForm || {
+    engine_url: engine.engine_url || '',
+    engine_secret: '',
+    clear_secret: false,
+    error: '',
+    testResult: null,
+  };
+  const rf = state.repostForm || {};
+  const pages = state.dashboard?.pages || [];
+  const sources = state.repostSources || [];
+  const isEditing = Boolean(rf.editingId);
+  const savingEngine = busyMap.has('save-repost-engine');
+  const testingEngine = busyMap.has('test-repost-engine');
+  const savingSource = busyMap.has('save-repost-source');
+  const period = rf.newSlotPeriod === 'AM' ? 'AM' : 'PM';
+  const selHour = Number(rf.newSlotHour || 9);
+  const selMin = Number(rf.newSlotMinute ?? 0);
+  const slots = Array.isArray(rf.slots) ? rf.slots : ['09:00', '15:00', '21:00'];
+  const capMode = rf.caption_mode || 'clean_original';
+  const showCustomCap = capMode === 'custom_only' || capMode === 'original_plus_custom';
+
+  return `
+    <div class="stack">
+      <section class="card stack">
+        <div class="row">
+          <div>
+            <div class="row-start">
+              <span class="conn-icon-inline">${icons.repeat()}</span>
+              <h2 class="section-title">${esc(t('repostEngineTitle'))}</h2>
+            </div>
+            <p class="muted small-text" style="margin:4px 0 0">${esc(t('repostEngineDesc'))}</p>
+          </div>
+          ${
+            engine.configured
+              ? renderStatusBadge('active', t('repostEngineOnline'))
+              : renderStatusBadge('warn', t('repostEngineNotSet'))
+          }
+        </div>
+
+        <form id="repostEngineForm" class="stack-sm">
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label for="repostEngineUrlInput">${esc(t('repostEngineUrlLabel'))}</label>
+              <input
+                id="repostEngineUrlInput"
+                type="url"
+                class="input ltr"
+                value="${esc(ef.engine_url ?? engine.engine_url ?? '')}"
+                placeholder="${esc(t('repostEngineUrlPlaceholder'))}"
+                required
+              />
+            </div>
+            <div class="field">
+              <label for="repostEngineSecretInput">${esc(t('repostEngineSecretLabel'))}</label>
+              <input
+                id="repostEngineSecretInput"
+                type="password"
+                class="input ltr"
+                value="${esc(ef.engine_secret || '')}"
+                placeholder="${esc(engine.has_secret ? t('relaySecretSavedPlaceholder') : t('repostEngineSecretPlaceholder'))}"
+                autocomplete="new-password"
+              />
+            </div>
+          </div>
+
+          ${
+            engine.has_secret
+              ? `<label class="row-start small-text" style="cursor:pointer">
+                   <input id="repostClearSecretCb" type="checkbox" ${ef.clear_secret ? 'checked' : ''} />
+                   <span>${esc(t('relayClearSecretBtn'))}</span>
+                 </label>`
+              : ''
+          }
+
+          ${ef.error ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(ef.error)}</span></div>` : ''}
+          ${
+            ef.testResult
+              ? `<div class="inline-alert ${ef.testResult.ok ? 'inline-alert-success' : 'inline-alert-danger'}">
+                   ${ef.testResult.ok ? icons.checkCircle() : icons.xCircle()}
+                   <span>${esc(ef.testResult.message)}</span>
+                 </div>`
+              : ''
+          }
+
+          <div class="row-start">
+            <button type="submit" class="btn btn-primary" ${savingEngine ? 'disabled' : ''}>
+              ${savingEngine ? icons.spinner() : icons.check()}
+              <span>${esc(t('repostEngineSaveBtn'))}</span>
+            </button>
+            <button type="button" id="testRepostEngineBtn" class="btn" ${testingEngine ? 'disabled' : ''}>
+              ${testingEngine ? icons.spinner() : icons.zap()}
+              <span>${esc(t('repostEngineTestBtn'))}</span>
+            </button>
+          </div>
+        </form>
+
+        <details class="adv-panel">
+          <summary class="adv-summary">${esc(t('repostFreeSetupTitle'))}</summary>
+          <div class="adv-body stack-sm small-text muted">
+            <div>${esc(t('repostFreeStep1'))}</div>
+            <div>${esc(t('repostFreeStep2'))}</div>
+            <div>${esc(t('repostFreeStep3'))}</div>
+            <div>${esc(t('repostFreeStep4'))}</div>
+          </div>
+        </details>
+      </section>
+
+      <section class="card stack">
+        <div class="row">
+          <div>
+            <h2 class="section-title">${esc(isEditing ? t('repostEditTitle') : t('repostAddTitle'))}</h2>
+            <p class="muted small-text" style="margin:4px 0 0">${esc(t('repostSubtitle'))}</p>
+          </div>
+          ${
+            isEditing
+              ? `<button type="button" class="btn btn-sm" id="cancelEditRepostBtn">${esc(t('cancelBtn'))}</button>`
+              : ''
+          }
+        </div>
+
+        ${
+          pages.length === 0
+            ? `<div class="inline-alert inline-alert-warn">
+                 ${icons.alertTriangle()}
+                 <div class="row" style="flex:1">
+                   <span>${esc(t('repostNoPagesWarn'))}</span>
+                   <button type="button" class="btn btn-sm btn-primary" data-action="go-accounts-from-repost">${esc(t('goToAccountsCta'))}</button>
+                 </div>
+               </div>`
+            : `<form id="repostSourceForm" class="stack">
+                 <div class="form-grid form-grid-2">
+                   <div class="field">
+                     <label for="repostUrlInput">${esc(t('repostUrlLabel'))}</label>
+                     <input
+                       id="repostUrlInput"
+                       type="url"
+                       class="input ltr"
+                       value="${esc(rf.source_url || '')}"
+                       placeholder="${esc(t('repostUrlPlaceholder'))}"
+                       required
+                     />
+                   </div>
+                   <div class="field">
+                     <label for="repostNameInput">${esc(t('repostNameLabel'))}</label>
+                     <input
+                       id="repostNameInput"
+                       class="input"
+                       maxlength="80"
+                       value="${esc(rf.name || '')}"
+                       placeholder="${esc(t('repostNamePlaceholder'))}"
+                     />
+                   </div>
+                 </div>
+
+                 <div class="form-grid form-grid-3">
+                   <div class="field">
+                     <label for="repostPageSelect">${esc(t('repostTargetPageLabel'))}</label>
+                     <select id="repostPageSelect" class="select" data-search="1">
+                       ${pages
+                         .map((p) => {
+                           const srvText = p.upload_server_name || (p.upload_relay_url ? p.upload_relay_url.replace(/^https?:\/\//, '') : t('relayDirectDefault'));
+                           return `<option value="${p.id}" data-icon="pages" data-sub="${esc(`${p.account_name} · ${srvText}`)}" ${String(rf.page_id || pages[0]?.id) === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`;
+                         })
+                         .join('')}
+                     </select>
+                   </div>
+                   <div class="field">
+                     <label for="repostSortSelect">${esc(t('repostSortLabel'))}</label>
+                     <select id="repostSortSelect" class="select">
+                       <option value="viral" data-icon="flame" data-tone="amber" data-sub="${esc(t('sort_viral_sub'))}" ${(rf.sort_order || 'viral') === 'viral' ? 'selected' : ''}>${esc(t('sort_viral'))}</option>
+                       <option value="newest" data-icon="sparkles" data-tone="sky" data-sub="${esc(t('sort_newest_sub'))}" ${rf.sort_order === 'newest' ? 'selected' : ''}>${esc(t('sort_newest'))}</option>
+                       <option value="oldest" data-icon="clock" data-tone="emerald" data-sub="${esc(t('sort_oldest_sub'))}" ${rf.sort_order === 'oldest' ? 'selected' : ''}>${esc(t('sort_oldest'))}</option>
+                     </select>
+                   </div>
+                   <div class="field">
+                     <label for="repostDurationSelect">${esc(t('repostDurationLabel'))}</label>
+                     <select id="repostDurationSelect" class="select" data-icon="clock">
+                       <option value="60" data-icon="clock" ${Number(rf.max_duration_sec || 300) === 60 ? 'selected' : ''}>${esc(t('dur1m'))}</option>
+                       <option value="180" data-icon="clock" ${Number(rf.max_duration_sec || 300) === 180 ? 'selected' : ''}>${esc(t('dur3m'))}</option>
+                       <option value="300" data-icon="clock" ${Number(rf.max_duration_sec || 300) === 300 ? 'selected' : ''}>${esc(t('dur5m'))}</option>
+                       <option value="600" data-icon="clock" ${Number(rf.max_duration_sec || 300) === 600 ? 'selected' : ''}>${esc(t('dur10m'))}</option>
+                     </select>
+                   </div>
+                 </div>
+
+                 <div class="form-grid form-grid-2">
+                   <div class="field">
+                     <label for="repostCaptionModeSelect">${esc(t('repostCaptionModeLabel'))}</label>
+                     <select id="repostCaptionModeSelect" class="select">
+                       <option value="clean_original" ${capMode === 'clean_original' ? 'selected' : ''}>${esc(t('cap_clean_original'))}</option>
+                       <option value="original" ${capMode === 'original' ? 'selected' : ''}>${esc(t('cap_original'))}</option>
+                       <option value="custom_only" ${capMode === 'custom_only' ? 'selected' : ''}>${esc(t('cap_custom_only'))}</option>
+                       <option value="original_plus_custom" ${capMode === 'original_plus_custom' ? 'selected' : ''}>${esc(t('cap_original_plus_custom'))}</option>
+                     </select>
+                   </div>
+                   <div class="field">
+                     <label for="repostStatusSelect">${esc(t('pageStatusLabel'))}</label>
+                     <select id="repostStatusSelect" class="select">
+                       <option value="active" data-icon="check" data-tone="emerald" ${(rf.status || 'active') === 'active' ? 'selected' : ''}>${esc(t('status_active'))}</option>
+                       <option value="paused" data-icon="pause" data-tone="amber" ${rf.status === 'paused' ? 'selected' : ''}>${esc(t('status_paused'))}</option>
+                     </select>
+                   </div>
+                 </div>
+
+                 ${
+                   showCustomCap
+                     ? `<div class="field">
+                          <label for="repostCustomCaptionInput">${esc(t('repostCustomCaptionLabel'))}</label>
+                          <textarea id="repostCustomCaptionInput" class="input" rows="2" maxlength="2000" placeholder="${esc(t('repostCustomCaptionPlaceholder'))}">${esc(rf.custom_caption || '')}</textarea>
+                        </div>`
+                     : ''
+                 }
+
+                 <div class="field">
+                   <label>${esc(t('repostSlotsLabel'))}</label>
+                   <div class="slot-chips">
+                     ${slots
+                       .map(
+                         (s, idx) => `
+                       <span class="slot-chip">
+                         <span class="ltr tabular">${esc(formatTime12h(s))}</span>
+                         <button type="button" data-action="remove-repost-slot" data-idx="${idx}" aria-label="Remove ${esc(formatTime12h(s))}">×</button>
+                       </span>`
+                       )
+                       .join('')}
+                   </div>
+                   <div class="time12-builder ltr">
+                     <select id="repostSlotHour" class="select time12-select" aria-label="${esc(t('hourLabel'))}">
+                       ${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+                         .map((h) => `<option value="${h}" ${selHour === h ? 'selected' : ''}>${h}</option>`)
+                         .join('')}
+                     </select>
+                     <span class="time12-colon">:</span>
+                     <select id="repostSlotMinute" class="select time12-select" aria-label="${esc(t('minuteLabel'))}">
+                       ${Array.from({ length: 60 }, (_, m) => m)
+                         .map((m) => `<option value="${m}" ${selMin === m ? 'selected' : ''}>${String(m).padStart(2, '0')}</option>`)
+                         .join('')}
+                     </select>
+                     <div class="seg-group time12-ampm" role="group" aria-label="${esc(t('ampmLabel'))}">
+                       <button type="button" class="seg-btn ${period === 'AM' ? 'active' : ''}" data-action="set-repost-period" data-val="AM">AM</button>
+                       <button type="button" class="seg-btn ${period === 'PM' ? 'active' : ''}" data-action="set-repost-period" data-val="PM">PM</button>
+                     </div>
+                     <button type="button" id="addRepostSlotBtn" class="btn btn-sm btn-primary">${icons.plus()}<span>${esc(t('addSlotBtn'))}</span></button>
+                   </div>
+                   <div class="row-start small-text muted" style="margin-top:4px">
+                     <span>${esc(t('scheduleQuickAdd'))}:</span>
+                     ${['09:00', '15:00', '21:00']
+                       .filter((q) => !slots.includes(q))
+                       .map((q) => `<button type="button" class="filter-chip ltr tabular" data-action="quick-add-repost-slot" data-slot="${q}">+${esc(formatTime12h(q))}</button>`)
+                       .join('')}
+                   </div>
+                 </div>
+
+                 <div class="form-grid form-grid-2">
+                   <div class="field">
+                     <label for="repostJitterInput">${esc(t('repostJitterLabel'))}</label>
+                     <input id="repostJitterInput" type="number" min="0" max="45" class="input ltr tabular" value="${Number(rf.jitter_minutes ?? 10)}" />
+                   </div>
+                   <div class="field">
+                     <label for="repostCapInput">${esc(t('repostCapLabel'))}</label>
+                     <input id="repostCapInput" type="number" min="1" max="30" class="input ltr tabular" value="${Number(rf.daily_cap ?? Math.max(1, slots.length || 3))}" />
+                   </div>
+                 </div>
+
+                 ${rf.error ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(rf.error)}</span></div>` : ''}
+
+                 <div>
+                   <button type="submit" class="btn btn-primary" ${savingSource ? 'disabled' : ''}>
+                     ${savingSource ? icons.spinner() : isEditing ? icons.check() : icons.repeat()}
+                     <span>${esc(isEditing ? t('repostUpdateBtn') : t('repostAddBtn'))}</span>
+                   </button>
+                 </div>
+               </form>`
+        }
+      </section>
+
+      <section class="card table-card">
+        <div class="table-head-bar">
+          <h3 class="section-title" style="font-size:var(--text-base)">${esc(t('repostSourcesListTitle'))} <span class="muted tabular">(${sources.length})</span></h3>
+        </div>
+        ${
+          sources.length === 0
+            ? `<div class="empty-state">
+                 ${illustrations.noPages()}
+                 <h3>${esc(t('repostEmptyTitle'))}</h3>
+                 <p class="muted" style="max-width:440px;margin:0">${esc(t('repostEmptyHint'))}</p>
+               </div>`
+            : `<div class="flat-list" style="border:none;border-radius:0">
+                 ${sources
+                   .map((s) => {
+                     let srcSlots = [];
+                     if (Array.isArray(s.slots)) {
+                       srcSlots = s.slots;
+                     } else {
+                       try {
+                         srcSlots = JSON.parse(s.slots || '[]');
+                       } catch {
+                         srcSlots = [];
+                       }
+                     }
+                     const syncing = busyMap.has(`repost-sync:${s.id}`);
+                     const postingNow = busyMap.has(`repost-post:${s.id}`);
+                     const retrying = busyMap.has(`repost-retry:${s.id}`);
+                     const toggling = busyMap.has(`repost-pause:${s.id}`);
+                     const isPaused = s.status === 'paused';
+                     const serverTag = s.upload_server_name || (s.effective_relay_url ? s.effective_relay_url.replace(/^https?:\/\//, '') : '');
+                     const previewItems = Array.isArray(s.preview_items) ? s.preview_items : [];
+
+                     return `
+                   <div class="repost-source-row">
+                     <div class="repost-source-head">
+                       <div class="row-start min-w-0" style="flex:1">
+                         <span class="repost-platform-mark platform-${esc(s.platform || 'other')}">${icons.video()}</span>
+                         <div class="min-w-0" style="flex:1">
+                           <div class="row-start" style="gap:8px">
+                             <strong style="font-size:15px">${esc(s.name)}</strong>
+                             <span class="repost-platform-tag">${esc(platformLabel(s.platform))}</span>
+                             ${renderStatusBadge(s.status, t(`status_${s.status}`))}
+                           </div>
+                           <div class="muted small-text ltr server-url-line">${esc(s.source_url)}</div>
+                         </div>
+                       </div>
+
+                       <div class="repost-source-target">
+                         ${renderAvatar(s.page_name, s.page_picture_url, 28)}
+                         <span class="small-text" style="font-weight:700">${esc(s.page_name)}</span>
+                         ${serverTag ? `<span class="relay-inline-tag ltr">${esc(serverTag)}</span>` : ''}
+                       </div>
+                     </div>
+
+                     <div class="repost-meta-strip">
+                       <span>${esc(t(`sort_${s.sort_order || 'newest'}`))}</span>
+                       <span aria-hidden="true">·</span>
+                       <span class="tabular">≤ ${Math.round(Number(s.max_duration_sec || 300) / 60)}m</span>
+                       <span aria-hidden="true">·</span>
+                       <span class="ltr tabular">${srcSlots.map((x) => esc(formatTime12h(x))).join(', ') || '-'}</span>
+                       <span aria-hidden="true">·</span>
+                       <span class="tabular"><strong>${Number(s.queued_count || 0)}</strong> ${esc(t('repostQueuedLabel'))}</span>
+                       <span aria-hidden="true">·</span>
+                       <span class="tabular"><strong>${Number(s.posted_items_count || 0)}</strong> ${esc(t('repostPostedLabel'))}</span>
+                       ${
+                         Number(s.failed_count || 0) > 0
+                           ? `<span aria-hidden="true">·</span><span class="tabular" style="color:var(--rose)"><strong>${Number(s.failed_count)}</strong> ${esc(t('repostFailedLabel'))}</span>`
+                           : ''
+                       }
+                     </div>
+
+                     ${s.last_error ? `<div class="inline-alert inline-alert-danger small-text">${icons.xCircle()}<span>${esc(s.last_error)}</span></div>` : ''}
+
+                     ${
+                       previewItems.length > 0
+                         ? `<div class="repost-preview-strip">
+                              ${previewItems
+                                .slice(0, 4)
+                                .map((it, idx) => {
+                                  const vStr = formatCompactViews(it.view_count);
+                                  const dStr = formatDurationSec(it.duration_sec);
+                                  return `
+                                <div class="repost-mini-card">
+                                  <span class="repost-mini-num ltr tabular">#${idx + 1}</span>
+                                  ${it.thumbnail_url ? `<img src="${esc(it.thumbnail_url)}" alt="" class="repost-mini-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
+                                  <div class="min-w-0" style="flex:1">
+                                    <div class="repost-mini-title">${esc(it.title || it.video_id)}</div>
+                                    <div class="muted small-text ltr tabular">${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : ''].filter(Boolean).join(' · ')}</div>
+                                  </div>
+                                </div>`;
+                                })
+                                .join('')}
+                            </div>`
+                         : ''
+                     }
+
+                     <div class="repost-source-actions">
+                       <button type="button" class="btn btn-sm btn-primary" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
+                         ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
+                       </button>
+                       <button type="button" class="btn btn-sm" data-action="sync-repost-source" data-id="${s.id}" ${syncing ? 'disabled' : ''}>
+                         ${syncing ? icons.spinner() : icons.refresh()}<span>${esc(t('repostSyncBtn'))}</span>
+                       </button>
+                       <button type="button" class="btn btn-sm" data-action="open-repost-queue" data-id="${s.id}" data-name="${esc(s.name)}">
+                         ${icons.video()}<span>${esc(t('repostViewQueueBtn'))}</span>
+                       </button>
+                       ${
+                         Number(s.failed_count || 0) > 0
+                           ? `<button type="button" class="btn btn-sm" data-action="retry-repost-failed" data-id="${s.id}" ${retrying ? 'disabled' : ''}>
+                                ${retrying ? icons.spinner() : icons.refresh()}<span>${esc(t('repostRetryFailedBtn'))}</span>
+                              </button>`
+                           : ''
+                       }
+                       <button type="button" class="btn btn-sm" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isPaused ? '1' : '0'}" ${toggling ? 'disabled' : ''}>
+                         ${isPaused ? icons.play() : icons.pause()}<span>${esc(t(isPaused ? 'resumePage' : 'pausePage'))}</span>
+                       </button>
+                       <button type="button" class="btn btn-sm" data-action="edit-repost-source" data-id="${s.id}">
+                         ${icons.edit()}<span>${esc(t('editPage'))}</span>
+                       </button>
+                       <button type="button" class="btn btn-sm btn-icon btn-danger-outline" data-action="confirm-delete-repost" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
+                         ${icons.trash()}
+                       </button>
+                     </div>
+                   </div>`;
+                   })
+                   .join('')}
+               </div>`
+        }
+      </section>
+    </div>
+  `;
+}
+
+export function renderRepostQueueModal(modal, lang, busyMap) {
+  if (!modal || modal.type !== 'repostQueue') return '';
+  const t = (k) => translate(lang, k);
+  const items = modal.items || [];
+
+  return `
+    <div class="modal-backdrop">
+      <div class="modal-card modal-card-wide stack" role="dialog" aria-modal="true" aria-labelledby="repostQueueTitle">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="row">
+          <div class="min-w-0">
+            <h3 id="repostQueueTitle" style="margin:0">${esc(modal.sourceName || t('repostQueueModalTitle'))}</h3>
+            <div class="muted small-text">${esc(t('repostQueueModalTitle'))}</div>
+          </div>
+          <button class="btn btn-icon" data-action="close-modal" aria-label="${esc(t('closeBtn'))}">${icons.close()}</button>
+        </div>
+        ${
+          modal.loading
+            ? `<div class="skeleton-line w-100" style="height:120px"></div>`
+            : modal.error
+              ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(modal.error)}</span></div>`
+              : items.length === 0
+                ? `<div class="muted small-text">${esc(t('repostQueueEmpty'))}</div>`
+                : `<div class="repost-queue-list">
+                     ${items
+                       .map((it) => {
+                         const vStr = formatCompactViews(it.view_count);
+                         const dStr = formatDurationSec(it.duration_sec);
+                         const canSkip = it.status === 'queued' || it.status === 'failed';
+                         const canRequeue = it.status === 'skipped';
+                         const busyItem = busyMap.has(`skip-repost-item:${it.id}`);
+                         return `
+                       <div class="repost-queue-row">
+                         ${it.thumbnail_url ? `<img src="${esc(it.thumbnail_url)}" alt="" class="repost-queue-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
+                         <div class="min-w-0" style="flex:1">
+                           <div class="repost-mini-title">${esc(it.title || it.video_id)}</div>
+                           <div class="muted small-text ltr tabular">${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : '', it.upload_date || ''].filter(Boolean).join(' · ')}</div>
+                           ${it.fb_post_id ? `<div class="small-text ltr" style="color:var(--emerald)">FB ID: ${esc(it.fb_post_id)}</div>` : ''}
+                           ${it.error ? `<div class="field-error">${esc(it.error)}</div>` : ''}
+                         </div>
+                         <div class="row-start">
+                           ${renderStatusBadge(it.status, t(`status_${it.status}`) || t(`slot_${it.status}`) || it.status)}
+                           ${
+                             canSkip
+                               ? `<button type="button" class="btn btn-sm" data-action="skip-repost-item" data-id="${it.id}" data-mode="skip" ${busyItem ? 'disabled' : ''}>${esc(t('repostSkipBtn'))}</button>`
+                               : canRequeue
+                                 ? `<button type="button" class="btn btn-sm" data-action="skip-repost-item" data-id="${it.id}" data-mode="requeue" ${busyItem ? 'disabled' : ''}>${esc(t('repostRequeueBtn'))}</button>`
+                                 : ''
+                           }
+                         </div>
+                       </div>`;
+                       })
+                       .join('')}
+                   </div>`
+        }
+      </div>
+    </div>
+  `;
+}
+
 export function renderLicensesView(state, lang, busyMap) {
   const t = (k) => translate(lang, k);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -1465,10 +1961,10 @@ export function renderLicensesView(state, lang, busyMap) {
           <div class="field">
             <label for="licExpirySelect">${esc(t('licExpiryLabel'))}</label>
             <select id="licExpirySelect" class="select">
-              <option value="0" selected>${esc(t('licNeverExpires'))}</option>
-              <option value="30">${esc(t('licDays30'))}</option>
-              <option value="90">${esc(t('licDays90'))}</option>
-              <option value="365">${esc(t('licDays365'))}</option>
+              <option value="0" data-icon="clock" selected>${esc(t('licNeverExpires'))}</option>
+              <option value="30" data-icon="clock">${esc(t('licDays30'))}</option>
+              <option value="90" data-icon="clock">${esc(t('licDays90'))}</option>
+              <option value="365" data-icon="clock">${esc(t('licDays365'))}</option>
             </select>
           </div>
           <div>
@@ -1568,18 +2064,18 @@ export function renderLogsView(state, lang) {
         <div class="form-grid form-grid-3">
           <div class="field">
             <label for="logFilterPage">${esc(t('filterPage'))}</label>
-            <select id="logFilterPage" class="select">
-              <option value="">${esc(t('allPages'))}</option>
-              ${pages.map((p) => `<option value="${p.id}" ${f.pageId === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
+            <select id="logFilterPage" class="select" data-search="1">
+              <option value="" data-icon="pages">${esc(t('allPages'))}</option>
+              ${pages.map((p) => `<option value="${p.id}" data-icon="pages" ${f.pageId === String(p.id) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}
             </select>
           </div>
           <div class="field">
             <label for="logFilterLevel">${esc(t('filterLevel'))}</label>
             <select id="logFilterLevel" class="select">
               <option value="">${esc(t('allLevels'))}</option>
-              <option value="info" ${f.level === 'info' ? 'selected' : ''}>${esc(t('level_info'))}</option>
-              <option value="warn" ${f.level === 'warn' ? 'selected' : ''}>${esc(t('level_warn'))}</option>
-              <option value="error" ${f.level === 'error' ? 'selected' : ''}>${esc(t('level_error'))}</option>
+              <option value="info" data-tone="sky" ${f.level === 'info' ? 'selected' : ''}>${esc(t('level_info'))}</option>
+              <option value="warn" data-tone="amber" ${f.level === 'warn' ? 'selected' : ''}>${esc(t('level_warn'))}</option>
+              <option value="error" data-tone="rose" ${f.level === 'error' ? 'selected' : ''}>${esc(t('level_error'))}</option>
             </select>
           </div>
           <div class="field">
@@ -1677,6 +2173,7 @@ export function renderCommandPalette(palette, pages, globalPause, lang, isAdmin 
 
   const actions = [
     { id: 'cmd-posts', label: t('goToPostsAction'), icon: icons.posts() },
+    { id: 'cmd-repost', label: t('manageRepostAction'), icon: icons.repeat() },
     { id: 'cmd-servers', label: t('manageServersAction'), icon: icons.server() },
     { id: 'cmd-pause', label: globalPause ? t('resumeAllBtn') : t('pauseAllBtn'), icon: globalPause ? icons.play() : icons.pause() },
     ...(isAdmin ? [{ id: 'cmd-licenses', label: t('createLicenseAction'), icon: icons.key() }] : []),
@@ -1763,6 +2260,9 @@ export function renderQuickActionsSheet(open, globalPause, lang, isAdmin = false
         </button>
 
         <div class="sheet-grid-2">
+          <button type="button" class="btn sheet-tile-btn" data-action="run-palette-action" data-cmd="cmd-repost">
+            ${icons.repeat()}<span>${esc(t('navRepost'))}</span>
+          </button>
           <button type="button" class="btn sheet-tile-btn" data-action="run-palette-action" data-cmd="cmd-servers">
             ${icons.server()}<span>${esc(t('navServers'))}</span>
           </button>

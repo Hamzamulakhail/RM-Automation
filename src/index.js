@@ -21,6 +21,15 @@ import {
   validateRelayUrl,
 } from './facebook.js';
 import {
+  detectRepostPlatform,
+  executeRepostItem,
+  getRepostEngineConfig,
+  scopeKeyForLicense,
+  syncRepostSource,
+  testRepostEngine,
+  validateRepostSourceUrl,
+} from './repost.js';
+import {
   postNowForPage,
   previewNextPostForPage,
   pruneExpiredHistory,
@@ -2047,6 +2056,555 @@ async function handleDeleteServer(env, auth, serverId) {
   return jsonResponse({ ok: true });
 }
 
+// --- Auto-Repost Sources & Engine Settings ---
+
+async function verifyOwnedRepostSource(env, auth, sourceId) {
+  const row = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(sourceId).first();
+  if (!row || (row.license_id ?? null) !== (auth.licenseId ?? null)) {
+    return null;
+  }
+  return row;
+}
+
+function normalizeRepostSlots(rawSlots, fallback = ['09:00', '15:00', '21:00']) {
+  if (!Array.isArray(rawSlots)) return fallback;
+  const clean = [];
+  const seen = new Set();
+  for (const s of rawSlots) {
+    const mins = parseSlotMinutes(String(s));
+    if (mins !== null) {
+      const hhmm = minutesToHHMM(mins);
+      if (!seen.has(hhmm)) {
+        seen.add(hhmm);
+        clean.push(hhmm);
+      }
+    }
+  }
+  clean.sort();
+  return clean.length > 0 ? clean : fallback;
+}
+
+function deriveRepostSourceName(rawUrl, providedName) {
+  const trimmed = typeof providedName === 'string' ? providedName.trim().slice(0, 80) : '';
+  if (trimmed) return trimmed;
+  try {
+    const u = new URL(rawUrl);
+    const segs = u.pathname.split('/').filter(Boolean);
+    const handle = segs.find((s) => s.startsWith('@')) || segs[0] || u.hostname;
+    return `${handle}`.slice(0, 80);
+  } catch {
+    return 'Repost Source';
+  }
+}
+
+async function handleGetRepostEngine(env, auth) {
+  const cfg = await getRepostEngineConfig(env, auth.licenseId);
+  return jsonResponse({
+    configured: cfg.configured,
+    engine_url: cfg.engineUrl,
+    has_secret: cfg.hasSecret,
+    updated_at: cfg.updatedAt,
+  });
+}
+
+async function handleSaveRepostEngine(request, env, auth) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse('Invalid JSON body', 400);
+
+  const scopeKey = scopeKeyForLicense(auth.licenseId);
+  const existing = await env.DB.prepare(
+    `SELECT engine_url, encrypted_engine_secret FROM repost_settings WHERE scope_key = ?`
+  )
+    .bind(scopeKey)
+    .first();
+
+  let engineUrl = '';
+  try {
+    engineUrl = validateRelayUrl(body.engine_url || '');
+  } catch (err) {
+    return errorResponse(err.message, 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  if (!engineUrl) {
+    await env.DB.prepare(`DELETE FROM repost_settings WHERE scope_key = ?`).bind(scopeKey).run();
+    return jsonResponse({ configured: false, engine_url: '', has_secret: false, updated_at: nowIso });
+  }
+
+  let encryptedSecret = existing?.encrypted_engine_secret || null;
+  if (body.clear_secret === true) {
+    encryptedSecret = null;
+  } else if (typeof body.engine_secret === 'string' && body.engine_secret.trim()) {
+    encryptedSecret = await encryptText(body.engine_secret.trim(), env.ENCRYPTION_KEY);
+  }
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO repost_settings (scope_key, license_id, engine_url, encrypted_engine_secret, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(scope_key) DO UPDATE SET
+         engine_url = excluded.engine_url,
+         encrypted_engine_secret = excluded.encrypted_engine_secret,
+         updated_at = excluded.updated_at`
+    ).bind(scopeKey, auth.licenseId, engineUrl.replace(/\/+$/, ''), encryptedSecret, nowIso),
+    prepareEventStmt(env.DB, {
+      licenseId: auth.licenseId,
+      level: 'info',
+      eventType: 'repost_engine_updated',
+      message: `Saved Repost Engine URL (${engineUrl})`,
+    }),
+  ]);
+
+  return jsonResponse({
+    configured: true,
+    engine_url: engineUrl.replace(/\/+$/, ''),
+    has_secret: Boolean(encryptedSecret),
+    updated_at: nowIso,
+  });
+}
+
+async function handleTestRepostEngine(request, env, auth) {
+  const body = (await readJsonBody(request)) || {};
+  const saved = await getRepostEngineConfig(env, auth.licenseId);
+  const engineUrl =
+    typeof body.engine_url === 'string' && body.engine_url.trim() ? body.engine_url.trim() : saved.engineUrl;
+  let engineSecret = typeof body.engine_secret === 'string' ? body.engine_secret.trim() : '';
+  if (!engineSecret && body.clear_secret !== true) {
+    engineSecret = saved.engineSecret || '';
+  }
+  try {
+    const result = await testRepostEngine({ engineUrl, engineSecret });
+    return jsonResponse(result);
+  } catch (err) {
+    return errorResponse(err.message, 400);
+  }
+}
+
+async function handleListRepostSources(env, auth) {
+  const scope = licenseScopeSql('rs.license_id', auth.licenseId);
+  const qScope = licenseScopeSql('rq.license_id', auth.licenseId);
+
+  const [engineCfg, sourcesRes, previewQueueRes] = await Promise.all([
+    getRepostEngineConfig(env, auth.licenseId),
+    env.DB.prepare(
+      `SELECT rs.*,
+              p.name AS page_name, p.picture_url AS page_picture_url, p.status AS page_status,
+              p.timezone AS page_timezone, p.upload_relay_url,
+              COALESCE(us.name, '') AS upload_server_name,
+              COALESCE(us.relay_url, p.upload_relay_url, '') AS effective_relay_url,
+              (SELECT COUNT(*) FROM repost_queue rq WHERE rq.source_id = rs.id AND rq.status = 'queued') AS queued_count,
+              (SELECT COUNT(*) FROM repost_queue rq WHERE rq.source_id = rs.id AND rq.status = 'posted') AS posted_items_count,
+              (SELECT COUNT(*) FROM repost_queue rq WHERE rq.source_id = rs.id AND rq.status = 'failed') AS failed_count
+       FROM repost_sources rs
+       JOIN pages p ON p.id = rs.page_id
+       LEFT JOIN upload_servers us
+         ON us.id = p.upload_server_id
+        AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
+       WHERE ${scope.sql}
+       ORDER BY rs.id DESC`
+    )
+      .bind(...scope.params)
+      .all(),
+    env.DB.prepare(
+      `SELECT rq.id, rq.source_id, rq.video_id, rq.video_url, rq.title, rq.view_count, rq.duration_sec, rq.thumbnail_url, rq.status, rq.attempts, rq.error
+       FROM repost_queue rq
+       WHERE ${qScope.sql} AND rq.status IN ('queued', 'posting')
+       ORDER BY rq.sort_rank ASC, rq.id ASC
+       LIMIT 160`
+    )
+      .bind(...qScope.params)
+      .all(),
+  ]);
+
+  const queueBySource = new Map();
+  for (const item of previewQueueRes.results || []) {
+    if (!queueBySource.has(item.source_id)) queueBySource.set(item.source_id, []);
+    const list = queueBySource.get(item.source_id);
+    if (list.length < 6) list.push(item);
+  }
+
+  const sources = (sourcesRes.results || []).map((s) => {
+    let slots = [];
+    try {
+      slots = JSON.parse(s.slots || '[]');
+    } catch {
+      slots = [];
+    }
+    return {
+      ...s,
+      slots,
+      queued_count: Number(s.queued_count || 0),
+      posted_items_count: Number(s.posted_items_count || 0),
+      failed_count: Number(s.failed_count || 0),
+      preview_items: queueBySource.get(s.id) || [],
+    };
+  });
+
+  return jsonResponse({
+    engine: {
+      configured: engineCfg.configured,
+      engine_url: engineCfg.engineUrl,
+      has_secret: engineCfg.hasSecret,
+      updated_at: engineCfg.updatedAt,
+    },
+    sources,
+  });
+}
+
+async function handleCreateRepostSource(request, env, auth) {
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse('Invalid JSON body', 400);
+
+  const pageId = Number(body.page_id);
+  if (!Number.isInteger(pageId) || pageId <= 0) {
+    return errorResponse('Select a target Facebook Page', 400);
+  }
+  const ownedPage = await verifyOwnedPage(env, auth, pageId);
+  if (!ownedPage) return errorResponse('Selected Facebook Page not found', 404);
+
+  let sourceUrl = '';
+  try {
+    sourceUrl = validateRepostSourceUrl(body.source_url);
+  } catch (err) {
+    return errorResponse(err.message, 400);
+  }
+
+  const detectedPlatform = detectRepostPlatform(sourceUrl);
+  const allowedPlatforms = new Set(['youtube', 'tiktok', 'instagram', 'facebook', 'other']);
+  const platform = allowedPlatforms.has(body.platform) ? body.platform : detectedPlatform;
+  const name = deriveRepostSourceName(sourceUrl, body.name);
+  const sortOrder = ['oldest', 'newest', 'viral'].includes(body.sort_order) ? body.sort_order : 'newest';
+  const maxDurationSec = Math.max(15, Math.min(600, Math.round(Number(body.max_duration_sec || 300))));
+  const allowedCaptions = new Set(['clean_original', 'original', 'custom_only', 'original_plus_custom']);
+  const captionMode = allowedCaptions.has(body.caption_mode) ? body.caption_mode : 'clean_original';
+  const customCaption = typeof body.custom_caption === 'string' ? body.custom_caption.trim().slice(0, 2000) : '';
+  const slots = normalizeRepostSlots(body.slots, ['09:00', '15:00', '21:00']);
+  const timezone =
+    typeof body.timezone === 'string' && isValidTimeZone(body.timezone.trim())
+      ? body.timezone.trim()
+      : ownedPage.timezone || 'America/New_York';
+  const jitter = body.jitter_minutes != null ? Math.max(0, Math.min(45, Math.round(Number(body.jitter_minutes)))) : 10;
+  const dailyCap = body.daily_cap != null ? Math.max(1, Math.min(30, Math.round(Number(body.daily_cap)))) : Math.max(1, slots.length);
+  const status = body.status === 'paused' ? 'paused' : 'active';
+  const nowIso = new Date().toISOString();
+
+  const insertRes = await env.DB.prepare(
+    `INSERT INTO repost_sources (
+       license_id, page_id, name, platform, source_url, sort_order, max_duration_sec,
+       caption_mode, custom_caption, slots, timezone, jitter_minutes, daily_cap, status,
+       created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      auth.licenseId,
+      pageId,
+      name,
+      platform,
+      sourceUrl,
+      sortOrder,
+      maxDurationSec,
+      captionMode,
+      customCaption,
+      JSON.stringify(slots),
+      timezone,
+      jitter,
+      dailyCap,
+      status,
+      nowIso,
+      nowIso
+    )
+    .run();
+
+  const newId = Number(insertRes.meta?.last_row_id);
+  const created = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(newId).first();
+  let syncResult = null;
+  if (created) {
+    syncResult = await syncRepostSource(env, created).catch((err) => ({ ok: false, error: err.message }));
+  }
+
+  await logEvent(env.DB, {
+    pageId,
+    licenseId: auth.licenseId,
+    level: 'info',
+    eventType: 'repost_source_created',
+    message: `Added Repost source "${name}" (${sortOrder}) -> Page "${ownedPage.name}"`,
+    details: { sourceId: newId, sourceUrl, sortOrder },
+  });
+
+  return jsonResponse({ id: newId, source: created, sync: syncResult }, 201);
+}
+
+async function handleUpdateRepostSource(request, env, auth, sourceId) {
+  const existing = await verifyOwnedRepostSource(env, auth, sourceId);
+  if (!existing) return errorResponse('Repost source not found', 404);
+
+  const body = await readJsonBody(request);
+  if (!body) return errorResponse('Invalid JSON body', 400);
+
+  let pageId = existing.page_id;
+  if (body.page_id != null && Number(body.page_id) !== existing.page_id) {
+    const ownedPage = await verifyOwnedPage(env, auth, Number(body.page_id));
+    if (!ownedPage) return errorResponse('Selected Facebook Page not found', 404);
+    pageId = ownedPage.id;
+  }
+
+  let sourceUrl = existing.source_url;
+  if (Object.prototype.hasOwnProperty.call(body, 'source_url')) {
+    try {
+      sourceUrl = validateRepostSourceUrl(body.source_url);
+    } catch (err) {
+      return errorResponse(err.message, 400);
+    }
+  }
+
+  const platform =
+    sourceUrl !== existing.source_url
+      ? detectRepostPlatform(sourceUrl)
+      : existing.platform;
+  const name =
+    typeof body.name === 'string' && body.name.trim()
+      ? body.name.trim().slice(0, 80)
+      : existing.name;
+  const sortOrder = ['oldest', 'newest', 'viral'].includes(body.sort_order) ? body.sort_order : existing.sort_order;
+  const maxDurationSec =
+    body.max_duration_sec != null
+      ? Math.max(15, Math.min(600, Math.round(Number(body.max_duration_sec))))
+      : existing.max_duration_sec;
+  const allowedCaptions = new Set(['clean_original', 'original', 'custom_only', 'original_plus_custom']);
+  const captionMode = allowedCaptions.has(body.caption_mode) ? body.caption_mode : existing.caption_mode;
+  const customCaption =
+    typeof body.custom_caption === 'string' ? body.custom_caption.trim().slice(0, 2000) : existing.custom_caption;
+
+  let existingSlots = ['09:00', '15:00', '21:00'];
+  try {
+    existingSlots = JSON.parse(existing.slots || '[]');
+  } catch {
+    existingSlots = ['09:00', '15:00', '21:00'];
+  }
+  const slots = Array.isArray(body.slots) ? normalizeRepostSlots(body.slots, existingSlots) : existingSlots;
+  const timezone =
+    typeof body.timezone === 'string' && isValidTimeZone(body.timezone.trim())
+      ? body.timezone.trim()
+      : existing.timezone;
+  const jitter =
+    body.jitter_minutes != null ? Math.max(0, Math.min(45, Math.round(Number(body.jitter_minutes)))) : existing.jitter_minutes;
+  const dailyCap =
+    body.daily_cap != null ? Math.max(1, Math.min(30, Math.round(Number(body.daily_cap)))) : existing.daily_cap;
+  const status = ['active', 'paused', 'needs_attention'].includes(body.status) ? body.status : existing.status;
+  const lastError = status === 'active' ? null : existing.last_error;
+  const nowIso = new Date().toISOString();
+
+  const needsQueueRebuild =
+    sourceUrl !== existing.source_url ||
+    sortOrder !== existing.sort_order ||
+    maxDurationSec !== Number(existing.max_duration_sec);
+
+  const stmts = [
+    env.DB.prepare(
+      `UPDATE repost_sources SET
+         page_id = ?, name = ?, platform = ?, source_url = ?, sort_order = ?, max_duration_sec = ?,
+         caption_mode = ?, custom_caption = ?, slots = ?, timezone = ?, jitter_minutes = ?, daily_cap = ?,
+         status = ?, last_error = ?, updated_at = ?
+       WHERE id = ?`
+    ).bind(
+      pageId,
+      name,
+      platform,
+      sourceUrl,
+      sortOrder,
+      maxDurationSec,
+      captionMode,
+      customCaption,
+      JSON.stringify(slots),
+      timezone,
+      jitter,
+      dailyCap,
+      status,
+      lastError,
+      nowIso,
+      sourceId
+    ),
+  ];
+
+  if (needsQueueRebuild) {
+    stmts.push(
+      env.DB.prepare(`DELETE FROM repost_queue WHERE source_id = ? AND status = 'queued'`).bind(sourceId)
+    );
+  }
+
+  await env.DB.batch(stmts);
+
+  let syncResult = null;
+  if (needsQueueRebuild) {
+    const updated = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(sourceId).first();
+    if (updated) {
+      syncResult = await syncRepostSource(env, updated).catch((err) => ({ ok: false, error: err.message }));
+    }
+  }
+
+  return jsonResponse({ ok: true, sync: syncResult });
+}
+
+async function handleDeleteRepostSource(env, auth, sourceId) {
+  const existing = await verifyOwnedRepostSource(env, auth, sourceId);
+  if (!existing) return errorResponse('Repost source not found', 404);
+
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM repost_sources WHERE id = ?`).bind(sourceId),
+    prepareEventStmt(env.DB, {
+      pageId: existing.page_id,
+      licenseId: auth.licenseId,
+      level: 'info',
+      eventType: 'repost_source_deleted',
+      message: `Deleted Repost source "${existing.name}"`,
+    }),
+  ]);
+  return jsonResponse({ ok: true });
+}
+
+async function handleSyncRepostSource(env, auth, sourceId) {
+  const existing = await verifyOwnedRepostSource(env, auth, sourceId);
+  if (!existing) return errorResponse('Repost source not found', 404);
+
+  try {
+    const res = await syncRepostSource(env, existing);
+    return jsonResponse(res);
+  } catch (err) {
+    return errorResponse(err.message, 400);
+  }
+}
+
+async function handleGetRepostQueue(env, auth, sourceId) {
+  const existing = await verifyOwnedRepostSource(env, auth, sourceId);
+  if (!existing) return errorResponse('Repost source not found', 404);
+
+  const itemsRes = await env.DB.prepare(
+    `SELECT id, source_id, video_id, video_url, title, view_count, duration_sec, upload_date, thumbnail_url,
+            status, attempts, next_attempt_utc, fb_post_id, error, sort_rank, created_at, posted_at
+     FROM repost_queue
+     WHERE source_id = ?
+     ORDER BY
+       CASE WHEN status IN ('posting', 'queued') THEN 0 ELSE 1 END ASC,
+       CASE WHEN status IN ('posting', 'queued') THEN sort_rank END ASC,
+       id DESC
+     LIMIT 120`
+  )
+    .bind(sourceId)
+    .all();
+
+  return jsonResponse({ source: existing, items: itemsRes.results || [] });
+}
+
+async function handleRepostPostNow(env, auth, sourceId) {
+  const src = await verifyOwnedRepostSource(env, auth, sourceId);
+  if (!src) return errorResponse('Repost source not found', 404);
+
+  const page = await env.DB.prepare(
+    `SELECT p.*, a.status AS account_status,
+            us.relay_url AS pool_relay_url,
+            us.encrypted_relay_secret AS pool_encrypted_relay_secret
+     FROM pages p
+     JOIN accounts a ON a.id = p.account_id
+     LEFT JOIN upload_servers us
+       ON us.id = p.upload_server_id
+      AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
+     WHERE p.id = ?`
+  )
+    .bind(src.page_id)
+    .first();
+
+  if (!page) return errorResponse('Target Facebook Page not found', 404);
+  if (page.account_status !== 'active') {
+    return errorResponse('Parent Facebook account is not active. Reconnect it first.', 400);
+  }
+
+  let nextItem = await env.DB.prepare(
+    `SELECT * FROM repost_queue
+     WHERE source_id = ? AND status = 'queued'
+     ORDER BY sort_rank ASC, id ASC
+     LIMIT 1`
+  )
+    .bind(sourceId)
+    .first();
+
+  if (!nextItem) {
+    try {
+      await syncRepostSource(env, src);
+    } catch (err) {
+      return errorResponse(err.message, 400);
+    }
+    nextItem = await env.DB.prepare(
+      `SELECT * FROM repost_queue
+       WHERE source_id = ? AND status = 'queued'
+       ORDER BY sort_rank ASC, id ASC
+       LIMIT 1`
+    )
+      .bind(sourceId)
+      .first();
+  }
+
+  if (!nextItem) {
+    return errorResponse('No queued short videos left in this channel.', 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  const claim = await env.DB.prepare(
+    `UPDATE repost_queue SET status = 'posting', claimed_at = ? WHERE id = ? AND status = 'queued'`
+  )
+    .bind(nowIso, nextItem.id)
+    .run();
+
+  if ((claim.meta?.changes || 0) !== 1) {
+    return errorResponse('Another worker claimed this video. Try again in a moment.', 409);
+  }
+
+  try {
+    const result = await executeRepostItem(env, src, page, nextItem);
+    return jsonResponse(result);
+  } catch (err) {
+    return errorResponse(err.message, 400);
+  }
+}
+
+async function handleRetryRepostFailed(env, auth, sourceId) {
+  const src = await verifyOwnedRepostSource(env, auth, sourceId);
+  if (!src) return errorResponse('Repost source not found', 404);
+
+  const nowIso = new Date().toISOString();
+  const res = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE repost_queue
+       SET status = 'queued', attempts = 0, next_attempt_utc = NULL, error = NULL, claimed_at = NULL
+       WHERE source_id = ? AND status = 'failed'`
+    ).bind(sourceId),
+    env.DB.prepare(
+      `UPDATE repost_sources
+       SET status = CASE WHEN status = 'needs_attention' THEN 'active' ELSE status END,
+           last_error = NULL,
+           updated_at = ?
+       WHERE id = ?`
+    ).bind(nowIso, sourceId),
+  ]);
+
+  return jsonResponse({ ok: true, resetCount: res[0]?.meta?.changes || 0 });
+}
+
+async function handleSkipRepostQueueItem(request, env, auth, itemId) {
+  const row = await env.DB.prepare(`SELECT * FROM repost_queue WHERE id = ?`).bind(itemId).first();
+  if (!row || (row.license_id ?? null) !== (auth.licenseId ?? null)) {
+    return errorResponse('Queue item not found', 404);
+  }
+  const body = (await readJsonBody(request)) || {};
+  const nextStatus = body.action === 'requeue' ? 'queued' : 'skipped';
+  await env.DB.prepare(
+    `UPDATE repost_queue SET status = ?, attempts = 0, next_attempt_utc = NULL, claimed_at = NULL WHERE id = ?`
+  )
+    .bind(nextStatus, itemId)
+    .run();
+
+  return jsonResponse({ ok: true, status: nextStatus });
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -2306,6 +2864,43 @@ export default {
           const serverId = Number(m[1]);
           if (method === 'PATCH') return handleUpdateServer(request, env, auth, serverId);
           if (method === 'DELETE') return handleDeleteServer(env, auth, serverId);
+        }
+
+        // Auto-Repost Endpoints
+        if (path === '/api/repost/engine' && method === 'GET') {
+          return handleGetRepostEngine(env, auth);
+        }
+        if (path === '/api/repost/engine' && method === 'PUT') {
+          return handleSaveRepostEngine(request, env, auth);
+        }
+        if (path === '/api/repost/engine/test' && method === 'POST') {
+          return handleTestRepostEngine(request, env, auth);
+        }
+        if (path === '/api/repost/sources' && method === 'GET') {
+          return handleListRepostSources(env, auth);
+        }
+        if (path === '/api/repost/sources' && method === 'POST') {
+          return handleCreateRepostSource(request, env, auth);
+        }
+        if ((m = /^\/api\/repost\/sources\/(\d+)$/.exec(path))) {
+          const sourceId = Number(m[1]);
+          if (method === 'PATCH') return handleUpdateRepostSource(request, env, auth, sourceId);
+          if (method === 'DELETE') return handleDeleteRepostSource(env, auth, sourceId);
+        }
+        if ((m = /^\/api\/repost\/sources\/(\d+)\/sync$/.exec(path)) && method === 'POST') {
+          return handleSyncRepostSource(env, auth, Number(m[1]));
+        }
+        if ((m = /^\/api\/repost\/sources\/(\d+)\/queue$/.exec(path)) && method === 'GET') {
+          return handleGetRepostQueue(env, auth, Number(m[1]));
+        }
+        if ((m = /^\/api\/repost\/sources\/(\d+)\/post-now$/.exec(path)) && method === 'POST') {
+          return handleRepostPostNow(env, auth, Number(m[1]));
+        }
+        if ((m = /^\/api\/repost\/sources\/(\d+)\/retry-failed$/.exec(path)) && method === 'POST') {
+          return handleRetryRepostFailed(env, auth, Number(m[1]));
+        }
+        if ((m = /^\/api\/repost\/queue\/(\d+)\/skip$/.exec(path)) && method === 'POST') {
+          return handleSkipRepostQueueItem(request, env, auth, Number(m[1]));
         }
 
         if (path === '/api/posts' && method === 'GET') {

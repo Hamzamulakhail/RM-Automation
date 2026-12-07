@@ -15,6 +15,7 @@ import {
   postVideoToPage,
 } from './facebook.js';
 import { removeCaptionBlock, selectNextPair, selectPairsOrdered } from './pairing.js';
+import { runRepostCron } from './repost.js';
 import {
   dateDiffDays,
   getLocalParts,
@@ -1152,6 +1153,9 @@ export async function runCron(env) {
   for (const c of syncCandidates.slice(0, 2)) {
     await syncDriveQueueForPage(env, c.page, { force: false }).catch(() => null);
   }
+
+  // Run scheduled Auto-Repost sources (<=1 post & <=1 sync per tick)
+  await runRepostCron(env, { globalPause, nowMs }).catch(() => null);
 
   // Prune logs (events) and historical posts (plan) older than 7 days (~every 15 min)
   if (new Date(nowMs).getUTCMinutes() % 15 === 0) {
