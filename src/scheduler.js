@@ -636,10 +636,12 @@ async function executeClaimedItem(env, page, item, blockedFileIds) {
       });
     }
 
-    const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || '').trim();
+    const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || page.default_relay_url || '').trim();
     const resolvedEncryptedSecret = page.pool_relay_url
       ? page.pool_encrypted_relay_secret || ''
-      : page.encrypted_relay_secret || '';
+      : page.upload_relay_url
+        ? page.encrypted_relay_secret || ''
+        : page.default_encrypted_relay_secret || '';
 
     let uploadRelaySecret = '';
     if (resolvedRelayUrl && resolvedEncryptedSecret) {
@@ -834,13 +836,17 @@ export async function postNowForPage(env, pageId) {
   const [pageRes, blockedRes] = await env.DB.batch([
     env.DB.prepare(
       `SELECT p.*, a.status AS account_status,
-              us.relay_url AS pool_relay_url,
-              us.encrypted_relay_secret AS pool_encrypted_relay_secret
+              COALESCE(us.relay_url, '') AS pool_relay_url,
+              COALESCE(us.encrypted_relay_secret, '') AS pool_encrypted_relay_secret,
+              COALESCE(us_def.relay_url, '') AS default_relay_url,
+              COALESCE(us_def.encrypted_relay_secret, '') AS default_encrypted_relay_secret
        FROM pages p
        JOIN accounts a ON a.id = p.account_id
        LEFT JOIN upload_servers us
          ON us.id = p.upload_server_id
         AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
+       LEFT JOIN upload_servers us_def
+         ON us_def.id = (SELECT id FROM upload_servers WHERE license_id IS NULL AND is_default = 1 ORDER BY id DESC LIMIT 1)
        WHERE p.id = ?`
     ).bind(pageId),
     env.DB.prepare(`SELECT file_id FROM blocked_files WHERE page_id = ?`).bind(pageId),
@@ -962,14 +968,18 @@ export async function runCron(env) {
               l.status AS license_status,
               l.expires_at AS license_expires_at,
               l.global_pause AS license_global_pause,
-              us.relay_url AS pool_relay_url,
-              us.encrypted_relay_secret AS pool_encrypted_relay_secret
+              COALESCE(us.relay_url, '') AS pool_relay_url,
+              COALESCE(us.encrypted_relay_secret, '') AS pool_encrypted_relay_secret,
+              COALESCE(us_def.relay_url, '') AS default_relay_url,
+              COALESCE(us_def.encrypted_relay_secret, '') AS default_encrypted_relay_secret
        FROM pages p
        JOIN accounts a ON a.id = p.account_id
        LEFT JOIN licenses l ON l.id = p.license_id
        LEFT JOIN upload_servers us
          ON us.id = p.upload_server_id
-        AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)`
+        AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
+       LEFT JOIN upload_servers us_def
+         ON us_def.id = (SELECT id FROM upload_servers WHERE license_id IS NULL AND is_default = 1 ORDER BY id DESC LIMIT 1)`
     ),
     env.DB.prepare(
       `SELECT * FROM plan

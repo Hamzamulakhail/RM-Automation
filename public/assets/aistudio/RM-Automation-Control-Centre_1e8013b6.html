@@ -1,0 +1,1090 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>RM Automation Control Centre</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#07090e;--sb:#0b0e15;--card:#10141d;--card2:#151a26;--soft:#1a2030;
+  --ln:#232b3a;--ln2:#2f3a4e;--tx:#f4f6fa;--mu:#98a2b4;--dm:#64718a;
+  --ac:#7567f2;--ac2:#aaa3ff;--gr:#2fc48a;--bl:#52a5f7;--am:#f1a53e;--rd:#ef6a72;
+  --r:16px;--sh:0 24px 72px rgba(0,0,0,.46);--sw:248px
+}
+html[data-theme=light]{
+  --bg:#f4f6f9;--sb:#fff;--card:#fff;--card2:#f3f6fa;--soft:#eaeff7;
+  --ln:#e1e7f0;--ln2:#cdd6e4;--tx:#111621;--mu:#5c6778;--dm:#8794aa;
+  --sh:0 24px 72px rgba(20,30,55,.11)
+}
+html{color-scheme:dark;scroll-behavior:smooth}
+html[data-theme=light]{color-scheme:light}
+body{min-height:100vh;min-width:320px;background:var(--bg);color:var(--tx);font:13px/1.55 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+button,input,select,textarea{font:inherit;border:0;background:none;color:inherit;cursor:pointer}
+svg{display:block}
+[hidden]{display:none!important}
+.ico{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* layout */
+.app{min-height:100vh;display:grid;grid-template-columns:var(--sw) minmax(0,1fr)}
+.sb{position:sticky;top:0;z-index:40;height:100vh;display:flex;flex-direction:column;background:var(--sb);border-right:1px solid var(--ln)}
+.brand{height:68px;padding:0 18px;display:flex;align-items:center;gap:11px;border-bottom:1px solid var(--ln)}
+.logo{width:33px;height:33px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--tx);color:var(--bg);font-size:10px;font-weight:800}
+.brand b{display:block;font-size:13px;letter-spacing:-.02em}
+.brand small{display:block;color:var(--dm);font-size:9.5px}
+.nav{flex:1;padding:14px 10px;display:grid;align-content:start;gap:3px;overflow:auto}
+.nav-sec{padding:12px 10px 5px;color:var(--dm);font-size:9px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.nb{position:relative;height:40px;padding:0 11px;display:flex;align-items:center;gap:10px;border-radius:10px;color:var(--mu);font-size:12px;font-weight:600;transition:.16s}
+.nb:hover,.nb.on{background:var(--soft);color:var(--tx)}
+.nb.on:before{content:"";position:absolute;left:-10px;top:11px;bottom:11px;width:2px;border-radius:4px;background:var(--ac)}
+.nb em{margin-left:auto;min-width:22px;height:18px;padding:0 5px;display:grid;place-items:center;border:1px solid var(--ln2);border-radius:6px;background:var(--card2);color:var(--dm);font-size:8.5px;font-weight:800;font-style:normal}
+.nb-drive .ico{color:var(--bl)}
+.nb-pages .ico{color:var(--gr)}
+.nb-repost .ico{color:var(--ac2)}
+.ldot{width:7px;height:7px;margin-left:auto;border-radius:50%;background:var(--gr);box-shadow:0 0 0 4px color-mix(in srgb,var(--gr) 14%,transparent)}
+.nb-user{margin:10px;padding:10px;display:flex;align-items:center;gap:9px;border:1px solid var(--ln);border-radius:13px;background:var(--card)}
+.av{width:30px;height:30px;flex:none;border-radius:50%;background:var(--soft);display:grid;place-items:center;font-size:9.5px;font-weight:800}
+.nb-user b{display:block;font-size:11px}
+.nb-user span{display:block;color:var(--dm);font-size:9px}
+
+.main{min-width:0}
+.top{position:sticky;top:0;z-index:30;height:68px;padding:0 28px;display:flex;align-items:center;gap:10px;background:color-mix(in srgb,var(--bg) 86%,transparent);border-bottom:1px solid var(--ln);backdrop-filter:blur(20px)}
+.mob-menu{display:none}
+.top-title{font-size:14px;font-weight:700;letter-spacing:-.02em}
+.top-sub{color:var(--dm);font-size:10.5px;margin-top:1px}
+.sp{flex:1}
+.ico-btn{width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--mu);transition:.16s}
+.ico-btn:hover{color:var(--tx);border-color:var(--ln2)}
+.top-live{display:flex;align-items:center;gap:7px;height:34px;padding:0 12px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--gr);font-size:10px;font-weight:700}
+.top-live i{width:7px;height:7px;border-radius:50%;background:var(--gr);animation:livep 2s infinite}
+@keyframes livep{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--gr) 45%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
+
+.btn{min-height:36px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--ln2);border-radius:10px;background:var(--card2);color:var(--mu);font-size:11px;font-weight:700;transition:.16s}
+.btn:hover{color:var(--tx);background:var(--soft);transform:translateY(-1px)}
+.btn.pri{border-color:var(--tx);background:var(--tx);color:var(--bg)}
+.btn.acc{border-color:var(--ac);background:var(--ac);color:#fff}
+.btn.acc:hover{opacity:.88}
+.btn.sm{min-height:30px;padding:0 10px;font-size:10px}
+.btn.danger{border-color:color-mix(in srgb,var(--rd) 35%,transparent);color:var(--rd)}
+.btn:disabled{opacity:.5;cursor:wait;transform:none}
+
+.content{width:100%;max-width:1360px;margin:0 auto;padding:28px 30px 90px}
+.view{display:none}
+.view.on{display:block;animation:vin .34s ease}
+@keyframes vin{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+.vh{margin-bottom:18px;display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.vh h1{font-size:22px;line-height:1.15;letter-spacing:-.045em}
+.vh p{margin-top:6px;color:var(--dm);font-size:12px}
+.vh-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+.panel{overflow:hidden;border:1px solid var(--ln);border-radius:var(--r);background:var(--card)}
+.ph{min-height:56px;padding:12px 17px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--ln)}
+.ph h2{font-size:12.5px;font-weight:700}
+.ph p{margin-top:2px;color:var(--dm);font-size:10px}
+.ml{margin-left:auto}
+
+.bdg{width:max-content;padding:4px 9px;display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:7px;font-size:9px;font-weight:800;white-space:nowrap}
+.bdg:before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.bdg.g{color:var(--gr);background:color-mix(in srgb,var(--gr) 10%,transparent);border-color:color-mix(in srgb,var(--gr) 23%,transparent)}
+.bdg.b{color:var(--bl);background:color-mix(in srgb,var(--bl) 10%,transparent);border-color:color-mix(in srgb,var(--bl) 23%,transparent)}
+.bdg.p{color:var(--ac2);background:color-mix(in srgb,var(--ac) 12%,transparent);border-color:color-mix(in srgb,var(--ac) 26%,transparent)}
+.bdg.a{color:var(--am);background:color-mix(in srgb,var(--am) 10%,transparent);border-color:color-mix(in srgb,var(--am) 23%,transparent)}
+.bdg.r{color:var(--rd);background:color-mix(in srgb,var(--rd) 10%,transparent);border-color:color-mix(in srgb,var(--rd) 23%,transparent)}
+.bdg.d{color:var(--dm);background:var(--card2);border-color:var(--ln2)}
+
+.field{width:100%;height:40px;padding:0 11px;border:1px solid var(--ln2);border-radius:10px;outline:0;background:var(--card2);color:var(--tx);font-size:11.5px;cursor:text}
+select.field{cursor:pointer}
+.field:focus{border-color:var(--ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 11%,transparent)}
+.field:disabled{opacity:.6;cursor:not-allowed}
+textarea.field{height:82px;padding-top:10px;resize:vertical}
+.grp{display:grid;gap:6px;min-width:0}
+.grp label{color:var(--mu);font-size:10px;font-weight:700}
+.fg2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* dashboard */
+.stats{margin-bottom:13px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stat{position:relative;min-height:122px;padding:17px;overflow:hidden;border:1px solid var(--ln);border-radius:var(--r);background:var(--card);transition:.18s}
+.stat:hover{border-color:var(--ln2);transform:translateY(-2px)}
+.stat:after{content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--c)}
+.stat-lbl{display:flex;align-items:center;justify-content:space-between;gap:7px;color:var(--dm);font-size:10.5px}
+.stat-lbl i{width:7px;height:7px;border-radius:50%;background:var(--c)}
+.stat strong{display:block;margin-top:14px;font-size:35px;line-height:1;letter-spacing:-.06em;font-variant-numeric:tabular-nums}
+.stat p{margin-top:9px;color:var(--mu);font-size:10px}
+
+.flow-stage{position:relative;padding:28px 22px;display:grid;grid-template-columns:208px 1fr 160px 1fr 224px;align-items:center}
+.flow-col{display:grid;gap:10px;position:relative;z-index:3}
+.fn{position:relative;min-height:52px;padding:0 11px;display:flex;align-items:center;gap:10px;border:1px solid var(--ln);border-radius:13px;background:var(--card2);transition:border-color .5s,box-shadow .5s,transform .5s}
+.fn.prime{border-color:color-mix(in srgb,var(--bl) 40%,var(--ln))}
+.fn.hot{border-color:var(--ac);transform:translateX(3px);box-shadow:0 0 0 4px color-mix(in srgb,var(--ac) 11%,transparent)}
+.fn-ic{width:32px;height:32px;flex:none;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--c) 28%,transparent);border-radius:10px;background:color-mix(in srgb,var(--c) 13%,transparent);color:var(--c);transition:transform .5s}
+.fn.hot .fn-ic{transform:scale(1.08)}
+.fn-ic svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.fn-tx{min-width:0}
+.fn-tx b{display:block;font-size:11px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fn-tx small{display:block;margin-top:1px;color:var(--dm);font-size:9px}
+.fn-av{width:32px;height:32px;flex:none;display:grid;place-items:center;border-radius:10px;background:color-mix(in srgb,var(--ac) 14%,transparent);color:var(--ac2);font-size:9.5px;font-weight:800}
+.fn-led{width:7px;height:7px;margin-left:auto;border-radius:50%;background:var(--ln2);transition:background .5s,box-shadow .5s}
+.fp.live{border-color:color-mix(in srgb,var(--gr) 52%,var(--ln));box-shadow:0 0 0 4px color-mix(in srgb,var(--gr) 8%,transparent)}
+.fp.live .fn-led{background:var(--gr);box-shadow:0 0 0 4px color-mix(in srgb,var(--gr) 14%,transparent)}
+
+.wire{width:100%;height:310px;overflow:visible;color:var(--ln2);position:relative;z-index:1}
+.wire .track{fill:none;stroke:currentColor;stroke-width:1.2;opacity:.5}
+.wire .glow{fill:none;stroke:var(--ac);stroke-width:1.8;stroke-linecap:round;filter:drop-shadow(0 0 4px var(--ac))}
+.wire .glow.outg{stroke:var(--gr);filter:drop-shadow(0 0 4px var(--gr))}
+
+.eng{position:relative;z-index:3;width:150px;height:150px;margin:auto;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--ac) 65%,transparent);border-radius:50%;background:radial-gradient(circle at 50% 42%,color-mix(in srgb,var(--ac) 16%,transparent),transparent 65%),var(--card);transition:box-shadow .4s,transform .4s}
+.eng-r{position:absolute;inset:-18px;border:1px dashed color-mix(in srgb,var(--ac) 55%,transparent);border-radius:50%;animation:sp 16s linear infinite}
+.eng-r.two{inset:-34px;opacity:.4;animation:sp 26s linear infinite reverse}
+.eng-orb{position:absolute;inset:-18px;border-radius:50%;animation:sp 5s linear infinite}
+.eng-orb:after{content:"";position:absolute;top:-4px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--ac2);box-shadow:0 0 14px var(--ac)}
+.eng-orb.two{inset:-34px;animation:sp 8s linear infinite reverse}
+.eng-orb.two:after{width:6px;height:6px;margin-left:-3px;background:var(--gr);box-shadow:0 0 12px var(--gr)}
+@keyframes sp{to{transform:rotate(360deg)}}
+.eng-core{text-align:center;position:relative;z-index:4}
+.eng-core svg{width:28px;height:28px;margin:0 auto 7px;fill:none;stroke:var(--ac2);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;animation:boltp 2.4s ease-in-out infinite}
+@keyframes boltp{0%,100%{opacity:.8;transform:scale(1)}50%{opacity:1;transform:scale(1.07)}}
+.eng-core b{display:block;font-size:13px;font-weight:750}
+.eng-core small{display:block;margin-top:3px;color:var(--dm);font-size:9px}
+.eng.beat{box-shadow:0 0 0 10px color-mix(in srgb,var(--ac) 10%,transparent);transform:scale(1.045)}
+
+.flow-status{min-height:57px;padding:10px 17px;display:flex;align-items:center;gap:12px;border-top:1px solid var(--ln)}
+.fs-msg{flex:1;min-width:0;overflow:hidden;color:var(--mu);font-size:11px;text-overflow:ellipsis;white-space:nowrap}
+.fs-msg b{color:var(--tx)}
+.pbar{width:170px;height:5px;overflow:hidden;border-radius:10px;background:var(--ln2)}
+.pbar i{display:block;width:0;height:100%;border-radius:10px;background:var(--ac)}
+.pbar.inline{width:100%;margin-top:5px}
+.pct{width:38px;text-align:right;color:var(--dm);font-size:10px;font-variant-numeric:tabular-nums}
+.flow-note{padding:11px 17px;display:flex;align-items:center;gap:9px;border-top:1px solid var(--ln);background:var(--card2);color:var(--dm);font-size:10px}
+.flow-note svg{width:14px;height:14px;flex:none;fill:none;stroke:var(--gr);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* toolbar + lists */
+.tb{margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.srch{flex:1;min-width:180px;max-width:380px;height:38px;padding:0 12px;display:flex;align-items:center;gap:9px;border:1px solid var(--ln2);border-radius:11px;background:var(--card)}
+.srch svg{width:15px;height:15px;flex:none;color:var(--dm);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.srch input{flex:1;min-width:0;border:0;outline:0;background:0;color:var(--tx);font-size:12px;cursor:text}
+.srch input::placeholder{color:var(--dm)}
+.tabs{display:flex;gap:4px;padding:4px;border:1px solid var(--ln);border-radius:12px;background:var(--card2);overflow-x:auto}
+.tab{height:30px;padding:0 12px;flex:none;display:inline-flex;align-items:center;gap:6px;border-radius:9px;color:var(--mu);font-size:10.5px;font-weight:700;white-space:nowrap;transition:.15s}
+.tab:hover{color:var(--tx)}
+.tab.on{background:var(--soft);color:var(--tx)}
+.tab em{min-width:16px;height:16px;padding:0 4px;display:grid;place-items:center;border-radius:6px;background:var(--ln);color:var(--dm);font-size:8.5px;font-weight:800;font-style:normal}
+.tab.on em{background:var(--ac);color:#fff}
+
+.lst{overflow:hidden;border:1px solid var(--ln);border-radius:var(--r);background:var(--card)}
+.lr{display:grid;grid-template-columns:28px minmax(180px,1.6fr) 110px minmax(130px,1fr) 120px 155px 38px;gap:12px;align-items:center;min-height:60px;padding:9px 14px;border-bottom:1px solid var(--ln);transition:background .15s}
+.lr:hover{background:var(--card2)}
+.lr.hide{display:none}
+.lr-mark{width:9px;height:9px;justify-self:center;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 13%,transparent)}
+.lr-main{min-width:0;display:flex;align-items:center;gap:11px}
+.lr-av{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:color-mix(in srgb,var(--c) 14%,transparent);color:var(--c);font-size:10px;font-weight:800}
+.lr-id{min-width:0}
+.lr-id b{display:block;font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-id span{display:block;margin-top:1px;color:var(--dm);font-size:9.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-cell{min-width:0;color:var(--mu);font-size:11px}
+.lr-cell b{display:block;color:var(--tx);font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr-cell span{display:block;margin-top:1px;color:var(--dm);font-size:9px;white-space:nowrap}
+.lr-src{display:flex;align-items:center;gap:8px}
+.sq{width:26px;height:26px;flex:none;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--c) 26%,transparent);border-radius:8px;background:color-mix(in srgb,var(--c) 11%,transparent);color:var(--c)}
+.sq svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lr-menu{width:30px;height:30px;justify-self:end;display:grid;place-items:center;border-radius:8px;color:var(--dm);transition:.15s}
+.lr-menu:hover{background:var(--soft);color:var(--tx)}
+.sw{position:relative;width:38px;height:22px;justify-self:end;flex:none;border-radius:20px;background:var(--ln2);transition:.18s}
+.sw:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.18s}
+.sw.on{background:var(--gr)}
+.sw.on:after{left:19px}
+.lst-foot{min-height:46px;padding:10px 14px;display:flex;align-items:center;gap:10px;color:var(--dm);font-size:10px;border:1px solid var(--ln);border-top:0;border-radius:0 0 var(--r) var(--r);background:var(--card)}
+.lst-empty{padding:34px 16px;text-align:center;color:var(--dm);font-size:11px}
+.lst+.lst-foot{margin-top:-1px}
+
+.sum-grid{margin-bottom:13px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.sum-c{position:relative;padding:16px;overflow:hidden;border:1px solid var(--ln);border-radius:14px;background:var(--card)}
+.sum-c:after{content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--c)}
+.sum-c span{color:var(--dm);font-size:10px}
+.sum-c strong{display:block;margin-top:8px;font-size:30px;line-height:1;letter-spacing:-.05em}
+.sum-c small{display:block;margin-top:7px;color:var(--mu);font-size:9px}
+
+/* tables */
+.tbl-scroll{overflow-x:auto}
+.tbl-h,.tbl-r{display:grid;grid-template-columns:minmax(230px,1.6fr) 120px 145px 120px 130px;gap:12px;align-items:center}
+.tbl-h{min-width:760px;min-height:36px;padding:0 15px;border-bottom:1px solid var(--ln);background:var(--card2);color:var(--dm);font-size:8.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.tbl-r{min-width:760px;min-height:67px;padding:10px 15px;border-bottom:1px solid var(--ln);transition:.15s}
+.tbl-r:last-child{border-bottom:0}
+.tbl-r:hover{background:var(--card2)}
+.f-cell{min-width:0;display:flex;align-items:center;gap:10px}
+.thumb{width:46px;height:34px;flex:none;display:grid;place-items:center;border:1px solid var(--ln);border-radius:8px;background:var(--soft);color:var(--ac)}
+.f-cell b,.t-cell b{display:block;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f-cell span,.t-cell span{display:block;margin-top:2px;color:var(--dm);font-size:9px}
+.t-cell{min-width:0;color:var(--mu);font-size:10px}
+
+/* drive */
+.drv-top{margin-bottom:13px;display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:12px}
+.drv-acc{padding:17px;display:flex;align-items:center;gap:13px;border:1px solid var(--ln);border-radius:var(--r);background:var(--card)}
+.drv-logo{width:46px;height:46px;flex:none;display:grid;place-items:center;border-radius:14px;background:color-mix(in srgb,var(--bl) 11%,transparent);color:var(--bl)}
+.drv-acc h3{font-size:13px}
+.drv-acc p{margin-top:3px;color:var(--dm);font-size:10px}
+.ms{padding:17px;border:1px solid var(--ln);border-radius:var(--r);background:var(--card)}
+.ms span{color:var(--dm);font-size:10px}
+.ms strong{display:block;margin-top:12px;font-size:28px;line-height:1}
+.ms small{display:block;margin-top:8px;color:var(--mu);font-size:9px}
+
+/* repost */
+.rp-hero{position:relative;margin-bottom:13px;padding:26px 28px;display:grid;grid-template-columns:minmax(0,1fr) 310px;align-items:center;gap:24px;overflow:hidden;border:1px solid var(--ln);border-radius:var(--r);background:radial-gradient(circle at 88% 44%,color-mix(in srgb,var(--ac) 17%,transparent) 0%,transparent 44%),var(--card)}
+.rp-hero:after{content:"";position:absolute;right:-80px;bottom:-140px;width:320px;height:320px;border:1px dashed color-mix(in srgb,var(--ac) 26%,transparent);border-radius:50%;animation:sp 34s linear infinite;pointer-events:none}
+.rp-copy{position:relative;z-index:2}
+.rp-copy h2{margin:10px 0 8px;font-size:19px;letter-spacing:-.04em}
+.rp-copy p{max-width:580px;color:var(--mu);font-size:11px;margin-bottom:16px}
+.plt-grid{position:relative;z-index:2;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.plt-chip{min-height:58px;display:grid;place-items:center;align-content:center;gap:5px;border:1px solid var(--ln);border-radius:12px;background:color-mix(in srgb,var(--card2) 84%,transparent);color:var(--mu);font-size:9px;font-weight:700;transition:.18s}
+.plt-chip:hover{border-color:var(--ln2);color:var(--tx)}
+.plt-chip .ico{color:var(--c)}
+
+/* settings */
+.set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.set-card{padding:19px}
+.set-card h2{font-size:13px;margin-bottom:5px}
+.set-card>p{color:var(--dm);font-size:10px;margin-bottom:15px}
+.inf-rows{display:grid;gap:9px}
+.inf-row{display:flex;justify-content:space-between;gap:10px;color:var(--dm);font-size:10px}
+.inf-row b{color:var(--tx);font-weight:650;text-align:right}
+
+/* modals */
+.ov{position:fixed;inset:0;z-index:100;padding:16px;display:grid;place-items:center;background:rgba(0,0,0,.62);backdrop-filter:blur(9px)}
+.modal{width:min(680px,100%);max-height:92vh;max-height:92dvh;overflow:hidden;display:flex;flex-direction:column;border:1px solid var(--ln2);border-radius:18px;background:var(--card);box-shadow:var(--sh)}
+.mh{padding:18px 20px;border-bottom:1px solid var(--ln)}
+.mh h2{font-size:16px;margin-bottom:4px}
+.mh p{color:var(--dm);font-size:10px}
+.wiz-steps{margin-top:14px;display:flex;gap:6px}
+.wiz-steps i{height:3px;flex:1;border-radius:4px;background:var(--ln2);transition:background .3s}
+.wiz-steps i.on{background:var(--ac)}
+.mb{padding:18px 20px;overflow:auto;overscroll-behavior:contain;display:grid;gap:14px;align-content:start}
+.ws{display:none;gap:14px}
+.ws.on{display:grid}
+.ws-lbl{color:var(--mu);font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.plt-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.plt-t{min-height:70px;display:grid;place-items:center;align-content:center;gap:7px;border:1px solid var(--ln2);border-radius:12px;background:var(--card2);color:var(--mu);font-size:10px;font-weight:700;transition:.18s}
+.plt-t .ico{color:var(--c)}
+.plt-t.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 11%,var(--card2));color:var(--tx);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 8%,transparent)}
+.opts{display:flex;flex-wrap:wrap;gap:7px}
+.opt{padding:8px 12px;border:1px solid var(--ln2);border-radius:30px;background:var(--card2);color:var(--mu);font-size:10px;font-weight:700;transition:.16s}
+.opt.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 11%,var(--card2));color:var(--tx)}
+.prev-box{min-height:70px;padding:12px;display:flex;align-items:center;gap:11px;border:1px dashed var(--ln2);border-radius:12px;background:var(--card2);color:var(--dm);font-size:10px}
+.chk-lst{display:grid;gap:8px}
+.chk-r{min-height:48px;padding:0 12px;display:flex;align-items:center;gap:10px;border:1px solid var(--ln2);border-radius:12px;background:var(--card2);text-align:left;transition:.16s}
+.chk-r.on{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 10%,var(--card2))}
+.chk-box{width:18px;height:18px;flex:none;display:grid;place-items:center;border:1px solid var(--ln2);border-radius:5px;color:transparent}
+.chk-r.on .chk-box{border-color:var(--ac);background:var(--ac);color:#fff}
+.chk-cp{flex:1;min-width:0}
+.chk-cp b{display:block;font-size:10.5px}
+.chk-cp small{display:block;color:var(--dm);font-size:9px}
+.sn{padding:12px;display:flex;align-items:flex-start;gap:9px;border:1px solid color-mix(in srgb,var(--gr) 24%,var(--ln));border-radius:12px;background:color-mix(in srgb,var(--gr) 6%,var(--card2));color:var(--mu);font-size:10px}
+.sn .ico{flex:none;color:var(--gr)}
+.mf{padding:14px 20px;display:flex;align-items:center;gap:8px;border-top:1px solid var(--ln);background:var(--card2)}
+
+.toast{position:fixed;right:20px;bottom:20px;z-index:130;min-width:290px;max-width:calc(100vw - 40px);padding:12px 14px;display:flex;align-items:center;gap:10px;border:1px solid var(--ln2);border-radius:13px;background:var(--card2);box-shadow:var(--sh)}
+.toast .ico{color:var(--gr)}
+.toast b{display:block;font-size:11px}
+.toast span{display:block;margin-top:1px;color:var(--dm);font-size:9px}
+.mob-nav{display:none}
+
+/* tablet */
+@media(max-width:1120px){
+  :root{--sw:76px}
+  .brand-copy,.nav-sec,.nb em,.nb span,.nb .ldot,.nb-user div:last-child{display:none}
+  .brand,.nb,.nb-user{justify-content:center;padding-left:0;padding-right:0}
+  .flow-stage{grid-template-columns:178px 1fr 144px 1fr 188px;padding:24px 14px}
+  .eng{width:134px;height:134px}
+  .eng-r{inset:-14px}.eng-r.two{inset:-27px}
+  .drv-top{grid-template-columns:1fr 1fr}
+  .drv-acc{grid-column:1/-1}
+  .set-grid{grid-template-columns:1fr}
+  .lr{grid-template-columns:28px minmax(170px,1.6fr) 100px minmax(120px,1fr) 110px 38px}
+  .lr-sch{display:none}
+}
+
+/* mobile */
+@media(max-width:780px){
+  body{font-size:12px}
+  .app{display:block}
+  .sb{position:fixed;left:-270px;width:252px;transition:left .24s ease;box-shadow:var(--sh)}
+  body.sb-open .sb{left:0}
+  body.sb-open:after{content:"";position:fixed;inset:0;z-index:35;background:rgba(0,0,0,.52);backdrop-filter:blur(3px)}
+  .brand-copy,.nav-sec,.nb em,.nb span,.nb-user div:last-child{display:block}
+  .nb .ldot{display:block}
+  .brand{padding:0 17px;justify-content:flex-start}
+  .nb{padding:0 11px;justify-content:flex-start}
+  .nb-user{padding:10px;justify-content:flex-start}
+  .mob-menu{display:grid}
+  .top{height:60px;padding:0 14px}
+  .top-sub{display:none}
+  .top-live{height:34px;padding:0 10px}
+  .top-live span{display:none}
+  .content{padding:18px 13px calc(88px + env(safe-area-inset-bottom))}
+  .vh{align-items:flex-start}
+  .vh h1{font-size:20px}
+  .vh p{font-size:10.5px}
+  .stats,.sum-grid{grid-template-columns:1fr 1fr;gap:9px}
+  .stat{min-height:110px;padding:14px}
+  .stat strong{font-size:30px;margin-top:12px}
+  .stat p{font-size:9px;line-height:1.4}
+  .ph{min-height:52px;padding:11px 13px}
+  .flow-stage{padding:18px 13px 24px;display:flex;flex-direction:column;gap:14px}
+  .flow-col{width:100%}
+  .flow-col.sources{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .wire{display:none}
+  .eng{width:124px;height:124px;margin:22px auto}
+  .eng-r{inset:-12px}.eng-r.two{inset:-23px}
+  .eng:before,.eng:after{content:"";position:absolute;left:50%;width:1px;height:26px;background:linear-gradient(var(--ln2),var(--ac))}
+  .eng:before{top:-48px}
+  .eng:after{bottom:-48px;background:linear-gradient(var(--gr),var(--ln2))}
+  .flow-status{padding:11px 13px;display:grid;grid-template-columns:auto 1fr 36px;gap:8px}
+  .fs-msg{grid-column:1/-1;grid-row:1;font-size:10px}
+  .flow-status .bdg{grid-column:1;grid-row:2}
+  .pbar{grid-column:2;grid-row:2;width:100%}
+  .pct{grid-column:3;grid-row:2;width:auto}
+  .flow-note{padding:10px 13px;font-size:9px;line-height:1.5}
+  .tb{gap:8px}
+  .srch{max-width:none;width:100%;order:-1}
+  .lr{grid-template-columns:1fr auto;gap:7px 10px;padding:12px 13px;position:relative}
+  .lr-mark{position:absolute;top:20px;left:5px;width:7px;height:7px}
+  .lr-main{grid-column:1;grid-row:1;padding-left:14px}
+  .lr-badge{grid-column:2;grid-row:1;justify-self:end}
+  .lr-cell.lr-src{grid-column:1;grid-row:2;padding-left:14px}
+  .lr-cell.lr-stat{grid-column:2;grid-row:2;text-align:right}
+  .lr-cell.lr-sch{display:block;grid-column:1/-1;grid-row:3;padding-left:14px}
+  .lr-menu,.sw{grid-column:2;grid-row:3;justify-self:end}
+  .rp-hero{padding:19px;grid-template-columns:1fr}
+  .rp-copy h2{font-size:17px}
+  .tbl-h{display:none}
+  .tbl-r{min-width:0;grid-template-columns:1fr auto;row-gap:6px;padding:11px 13px}
+  .tbl-r .f-cell{grid-column:1/-1}
+  .tbl-r .t-cell:nth-child(2){display:none}
+  .drv-top{grid-template-columns:1fr;gap:9px}
+  .drv-acc{grid-column:1}
+  .fg2,.plt-tiles{grid-template-columns:1fr 1fr}
+  .modal{max-height:calc(100dvh - 16px);border-radius:16px}
+  .mh,.mb{padding:14px 15px}
+  .mf{padding:12px 15px calc(12px + env(safe-area-inset-bottom))}
+  .mob-nav{position:fixed;right:0;bottom:0;left:0;z-index:50;min-height:64px;padding:5px 4px calc(5px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(6,1fr);border-top:1px solid var(--ln);background:color-mix(in srgb,var(--sb) 94%,transparent);backdrop-filter:blur(20px)}
+  .mob-nav button{min-width:0;display:grid;place-items:center;align-content:center;gap:3px;color:var(--dm);font-size:7.5px;font-weight:700}
+  .mob-nav button .ico{width:19px;height:19px}
+  .mob-nav button.on{color:var(--ac2)}
+  .toast{right:13px;bottom:82px;left:13px;min-width:0;max-width:none}
+}
+@media(max-width:420px){
+  .flow-col.sources{grid-template-columns:1fr}
+  .plt-grid{grid-template-columns:repeat(2,1fr)}
+  .mob-nav button{font-size:7px}
+}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-posts" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></symbol>
+  <symbol id="i-pages" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><path d="M3 19V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-rp" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 6.5l2.6 1.5M17.2 16l2.6 1.5M4.2 17.5 6.8 16M17.2 8l2.6-1.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2"/></symbol>
+  <symbol id="i-vid" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h8l-1 8 9-12h-8Z"/></symbol>
+  <symbol id="i-yt" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/></symbol>
+  <symbol id="i-tt" viewBox="0 0 24 24"><path d="M14 3v11a4 4 0 1 1-4-4"/><path d="M14 6a5 5 0 0 0 5 5"/></symbol>
+  <symbol id="i-ig" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/></symbol>
+  <symbol id="i-fb" viewBox="0 0 24 24"><path d="M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v6h4v-6h3l1-4h-4V8Z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m4 4 16 16M20 4 4 20"/></symbol>
+  <symbol id="i-vm" viewBox="0 0 24 24"><path d="M4 8c2-3 5-4 6 0l2 8c2-2 5-6 5-8 0-1-1-1-3 0 1-4 7-5 7-1 0 4-8 14-11 14-3 0-3-10-5-10-1 0-2 1-3 3"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></symbol>
+  <symbol id="i-chk" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-sh" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 8 7 9 4-1 7-4.5 7-9V6Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/></symbol>
+  <symbol id="i-fldr" viewBox="0 0 24 24"><path d="M3 19V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+  <symbol id="i-srch" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="sb">
+    <div class="brand"><div class="logo">RM</div><div class="brand-copy"><b>RM Automation</b><small>Publishing control</small></div></div>
+    <nav class="nav">
+      <div class="nav-sec">Workspace</div>
+      <button class="nb on" data-go="dash"><svg class="ico"><use href="#i-dash"/></svg><span>Dashboard</span></button>
+      <button class="nb" data-go="posts"><svg class="ico"><use href="#i-posts"/></svg><span>Posts</span><em>18</em></button>
+      <button class="nb nb-pages" data-go="pages"><svg class="ico"><use href="#i-pages"/></svg><span>Pages</span><i class="ldot"></i></button>
+      <button class="nb nb-drive" data-go="drive"><svg class="ico"><use href="#i-drive"/></svg><span>Google Drive</span></button>
+      <button class="nb nb-repost" data-go="repost"><svg class="ico"><use href="#i-rp"/></svg><span>Repost</span><em id="rpNavCount">5</em></button>
+      <div class="nav-sec">System</div>
+      <button class="nb" data-go="settings"><svg class="ico"><use href="#i-set"/></svg><span>Settings</span></button>
+    </nav>
+    <div class="nb-user"><div class="av">HM</div><div><b>Hamza Mulakhail</b><span>Workspace owner</span></div></div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <button class="ico-btn mob-menu" id="menuBtn" aria-label="Menu"><svg class="ico"><use href="#i-menu"/></svg></button>
+      <div><div class="top-title" id="topTitle">Dashboard</div><div class="top-sub" id="topSub">Live publishing overview</div></div>
+      <div class="sp"></div>
+      <div class="top-live"><i></i><span>Automation live</span></div>
+      <button class="ico-btn" id="themeBtn" aria-label="Theme"><svg class="ico" id="themeIco"><use href="#i-moon"/></svg></button>
+    </header>
+
+    <div class="content">
+
+      <!-- DASHBOARD -->
+      <section class="view on" data-view="dash">
+        <div class="vh"><div><h1>Automation overview</h1><p>Live publishing status across all sources and Facebook Pages.</p></div><span class="bdg g">All systems running</span></div>
+
+        <div class="stats">
+          <article class="stat" style="--c:var(--gr)"><div class="stat-lbl"><span>Published today</span><i></i></div><strong data-cnt="16">0</strong><p>16 of 26 planned posts</p></article>
+          <article class="stat" style="--c:var(--ac)"><div class="stat-lbl"><span>Pending / running</span><i></i></div><strong data-cnt="18">0</strong><p>Next post at 12:12 PM</p></article>
+          <article class="stat" style="--c:var(--rd)"><div class="stat-lbl"><span>Failed</span><i></i></div><strong data-cnt="1">0</strong><p>Nivora identity check needed</p></article>
+          <article class="stat" style="--c:var(--bl)"><div class="stat-lbl"><span>Connected pages</span><i></i></div><strong data-cnt="7">0</strong><p>5 active · 2 paused</p></article>
+        </div>
+
+        <section class="panel">
+          <div class="ph"><div><h2>Live automation flow</h2><p>Sources → RM Engine → Facebook Pages</p></div><span class="ml bdg g">Live</span></div>
+
+          <div class="flow-stage">
+            <div class="flow-col">
+              <div class="fn prime" data-src="drive"><span class="fn-ic" style="--c:var(--bl)"><svg><use href="#i-drive"/></svg></span><span class="fn-tx"><b>Google Drive</b><small>Primary source</small></span></div>
+              <div class="fn" data-src="yt"><span class="fn-ic" style="--c:#ef6b73"><svg><use href="#i-yt"/></svg></span><span class="fn-tx"><b>YouTube</b><small>Shorts + videos</small></span></div>
+              <div class="fn" data-src="tt"><span class="fn-ic" style="--c:var(--bl)"><svg><use href="#i-tt"/></svg></span><span class="fn-tx"><b>TikTok</b><small>Profile videos</small></span></div>
+              <div class="fn" data-src="ig"><span class="fn-ic" style="--c:var(--am)"><svg><use href="#i-ig"/></svg></span><span class="fn-tx"><b>Instagram</b><small>Reels + posts</small></span></div>
+            </div>
+
+            <svg class="wire" viewBox="0 0 120 310" preserveAspectRatio="none" aria-hidden="true">
+              <path class="track" d="M0,42 C60,42 60,155 120,155"/>
+              <path class="track" d="M0,114 C60,114 60,155 120,155"/>
+              <path class="track" d="M0,196 C60,196 60,155 120,155"/>
+              <path class="track" d="M0,268 C60,268 60,155 120,155"/>
+              <path id="gl-drive" class="glow" d="M0,42 C60,42 60,155 120,155" pathLength="100" stroke-dasharray="18 200" stroke-dashoffset="18"/>
+              <path id="gl-yt" class="glow" d="M0,114 C60,114 60,155 120,155" pathLength="100" stroke-dasharray="18 200" stroke-dashoffset="18"/>
+              <path id="gl-tt" class="glow" d="M0,196 C60,196 60,155 120,155" pathLength="100" stroke-dasharray="18 200" stroke-dashoffset="18"/>
+              <path id="gl-ig" class="glow" d="M0,268 C60,268 60,155 120,155" pathLength="100" stroke-dasharray="18 200" stroke-dashoffset="18"/>
+            </svg>
+
+            <div class="eng" id="eng">
+              <span class="eng-r"></span><span class="eng-r two"></span><span class="eng-orb"></span><span class="eng-orb two"></span>
+              <div class="eng-core"><svg><use href="#i-bolt"/></svg><b>RM Engine</b><small id="engStatus">Scanning</small></div>
+            </div>
+
+            <svg class="wire" viewBox="0 0 120 310" preserveAspectRatio="none" aria-hidden="true">
+              <path class="track" d="M0,155 C60,155 60,72 120,72"/>
+              <path class="track" d="M0,155 C60,155 60,155 120,155"/>
+              <path class="track" d="M0,155 C60,155 60,238 120,238"/>
+              <path id="go-c1" class="glow outg" d="M0,155 C60,155 60,72 120,72" pathLength="100" stroke-dasharray="18 200" stroke-dashoffset="18"/>
+              <path id="go-c2" class="glow outg" d="M0,155 C60,155 60,155 120,155" pathLength="100" stroke-dasharray="18 200" stroke-dashoffset="18"/>
+              <path id="go-c3" class="glow outg" d="M0,155 C60,155 60,238 120,238" pathLength="100" stroke-dasharray="18 200" stroke-dashoffset="18"/>
+            </svg>
+
+            <div class="flow-col">
+              <div class="fn fp" data-fp="c1"><span class="fn-av">CD</span><span class="fn-tx"><b>Cabin Dreams</b><small>4 of 6 published</small></span><i class="fn-led"></i></div>
+              <div class="fn fp" data-fp="c2"><span class="fn-av">TV</span><span class="fn-tx"><b>TinyVista</b><small>2 of 4 published</small></span><i class="fn-led"></i></div>
+              <div class="fn fp" data-fp="c3"><span class="fn-av">CV</span><span class="fn-tx"><b>Cozy Vibes</b><small>2 of 4 published</small></span><i class="fn-led"></i></div>
+            </div>
+          </div>
+
+          <div class="flow-status">
+            <span class="bdg p" id="fBdg">Downloading</span>
+            <div class="fs-msg" id="fMsg"><b>Rainy cabin night</b> · Google Drive → Cabin Dreams</div>
+            <div class="pbar"><i id="fBar"></i></div>
+            <span class="pct" id="fPct">0%</span>
+          </div>
+          <div class="flow-note"><svg><use href="#i-sh"/></svg>Videos are downloaded temporarily, published, then deleted. Only source IDs are stored to prevent duplicate publishing.</div>
+        </section>
+      </section>
+
+      <!-- POSTS -->
+      <section class="view" data-view="posts">
+        <div class="vh"><div><h1>Posts</h1><p>Drive uploads, scheduled posts, published videos and failed attempts.</p></div><div class="vh-r"><button class="btn acc" data-open-post><svg class="ico"><use href="#i-plus"/></svg>New post</button></div></div>
+        <section class="panel">
+          <div class="ph"><div><h2>Publishing queue</h2><p>Posts scheduled, processing or awaiting upload.</p></div><span class="ml bdg p">18 queued</span></div>
+          <div class="tbl-scroll">
+            <div class="tbl-h"><div>Video</div><div>Source</div><div>Facebook page</div><div>Publish time</div><div>Status</div></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb"><svg class="ico"><use href="#i-vid"/></svg></div><div><b>Tiny fairy village tour</b><span>0:58 · 24.8 MB</span></div></div><div class="t-cell"><b>Google Drive</b><span>/Tiny/Ready</span></div><div class="t-cell"><b>TinyVista</b><span>Daniel Torres</span></div><div class="t-cell"><b>12:12 PM</b><span>Today</span></div><span class="bdg p">Scheduled</span></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb"><svg class="ico"><use href="#i-vid"/></svg></div><div><b>Rainy cabin night ASMR</b><span>0:48 · temporary file</span></div></div><div class="t-cell"><b>YouTube</b><span>Cozy Cabin TV</span></div><div class="t-cell"><b>Cabin Dreams</b><span>Kevin Ramos</span></div><div class="t-cell"><b>Processing</b><span>64%</span></div><span class="bdg b">Processing</span></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb" style="color:var(--gr)"><svg class="ico"><use href="#i-vid"/></svg></div><div><b>Forest cabin in the rain</b><span>File deleted after publish</span></div></div><div class="t-cell"><b>Google Drive</b><span>/Cabin/Queue</span></div><div class="t-cell"><b>Cabin Dreams</b><span>Kevin Ramos</span></div><div class="t-cell"><b>10:00 AM</b><span>Today</span></div><span class="bdg g">Published</span></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb" style="color:var(--rd)"><svg class="ico"><use href="#i-vid"/></svg></div><div><b>Mountain sunrise reel</b><span>Retry 2 of 3 · Error #368</span></div></div><div class="t-cell"><b>Instagram</b><span>calm.reels</span></div><div class="t-cell"><b>Nivora</b><span>Identity check</span></div><div class="t-cell"><b>11:15 AM</b><span>Today</span></div><span class="bdg r">Failed</span></div>
+          </div>
+        </section>
+      </section>
+
+      <!-- PAGES -->
+      <section class="view" data-view="pages">
+        <div class="vh"><div><h1>Facebook Pages</h1><p>Compact list that stays clean with hundreds of connected pages.</p></div><div class="vh-r"><button class="btn acc"><svg class="ico"><use href="#i-fb"/></svg>Connect page</button></div></div>
+        <div class="sum-grid">
+          <div class="sum-c" style="--c:var(--bl)"><span>Connected pages</span><strong>7</strong><small>Across 3 Facebook accounts</small></div>
+          <div class="sum-c" style="--c:var(--gr)"><span>Active</span><strong>5</strong><small>Automation enabled</small></div>
+          <div class="sum-c" style="--c:var(--am)"><span>Paused</span><strong>2</strong><small>Publishing stopped</small></div>
+          <div class="sum-c" style="--c:var(--rd)"><span>Needs attention</span><strong>1</strong><small>Nivora identity check</small></div>
+        </div>
+        <div class="tb">
+          <div class="srch"><svg><use href="#i-srch"/></svg><input id="pgSrch" placeholder="Search pages, owners, sources…"></div>
+          <div class="tabs" id="pgTabs"><button class="tab on" data-f="all">All <em>0</em></button><button class="tab" data-f="active">Active <em>0</em></button><button class="tab" data-f="paused">Paused <em>0</em></button><button class="tab" data-f="attention">Attention <em>0</em></button></div>
+        </div>
+        <div class="lst" id="pgList">
+          <div class="lr" data-st="active" style="--c:#2fc48a"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av">CD</div><div class="lr-id"><b>Cabin Dreams</b><span>Kevin Ramos · New York</span></div></div><span class="lr-badge"><span class="bdg g">Active</span></span><div class="lr-cell lr-src"><span class="sq" style="--c:#ef6b73"><svg><use href="#i-yt"/></svg></span><div><b>Cozy Cabin TV</b><span>/Cabin/Queue · 31 files</span></div></div><div class="lr-cell lr-stat"><b>4 / 6</b><span>published today</span></div><div class="lr-cell lr-sch"><b>Next 12:12 PM</b><div class="pbar inline"><i style="width:67%;background:var(--gr)"></i></div></div><button class="lr-menu" aria-label="More"><svg class="ico"><use href="#i-dots"/></svg></button></div>
+          <div class="lr" data-st="active" style="--c:#52a5f7"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av">TV</div><div class="lr-id"><b>TinyVista</b><span>Daniel Torres · New York</span></div></div><span class="lr-badge"><span class="bdg g">Active</span></span><div class="lr-cell lr-src"><span class="sq" style="--c:var(--bl)"><svg><use href="#i-tt"/></svg></span><div><b>tiny.worlds</b><span>/Tiny/Ready · 24 files</span></div></div><div class="lr-cell lr-stat"><b>2 / 4</b><span>published today</span></div><div class="lr-cell lr-sch"><b>Next 2:02 PM</b><div class="pbar inline"><i style="width:50%;background:var(--gr)"></i></div></div><button class="lr-menu" aria-label="More"><svg class="ico"><use href="#i-dots"/></svg></button></div>
+          <div class="lr" data-st="active" style="--c:#2fc48a"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av">CV</div><div class="lr-id"><b>Cozy Vibes</b><span>Daniel Torres · New York</span></div></div><span class="lr-badge"><span class="bdg g">Active</span></span><div class="lr-cell lr-src"><span class="sq" style="--c:var(--am)"><svg><use href="#i-ig"/></svg></span><div><b>calm.reels</b><span>/Cozy/Videos · 29 files</span></div></div><div class="lr-cell lr-stat"><b>2 / 4</b><span>published today</span></div><div class="lr-cell lr-sch"><b>Next 3:00 PM</b><div class="pbar inline"><i style="width:50%;background:var(--gr)"></i></div></div><button class="lr-menu" aria-label="More"><svg class="ico"><use href="#i-dots"/></svg></button></div>
+          <div class="lr" data-st="active attention" style="--c:#ef6a72"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av">NI</div><div class="lr-id"><b>Nivora</b><span>Daniel Torres · FB #368.4854002</span></div></div><span class="lr-badge"><span class="bdg r">Attention</span></span><div class="lr-cell lr-src"><span class="sq" style="--c:var(--am)"><svg><use href="#i-ig"/></svg></span><div><b>calm.reels</b><span>/Nivora/Out · 18 files</span></div></div><div class="lr-cell lr-stat"><b>0 / 4</b><span>identity check</span></div><div class="lr-cell lr-sch"><button class="btn sm danger">Reconnect</button></div><button class="lr-menu" aria-label="More"><svg class="ico"><use href="#i-dots"/></svg></button></div>
+          <div class="lr" data-st="paused" style="--c:#f1a53e"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av">RS</div><div class="lr-id"><b>RM Stories</b><span>Hamza Mulakhail · Kabul</span></div></div><span class="lr-badge"><span class="bdg a">Paused</span></span><div class="lr-cell lr-src"><span class="sq" style="--c:var(--dm)"><svg><use href="#i-fldr"/></svg></span><div><b>Drive only</b><span>/RM/Stories · 14 files</span></div></div><div class="lr-cell lr-stat"><b>1 / 3</b><span>published today</span></div><div class="lr-cell lr-sch"><b>Paused</b><div class="pbar inline"><i style="width:33%;background:var(--am)"></i></div></div><button class="lr-menu" aria-label="More"><svg class="ico"><use href="#i-dots"/></svg></button></div>
+          <div class="lr" data-st="active" style="--c:#7567f2"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av">RT</div><div class="lr-id"><b>RM Tech</b><span>Hamza Mulakhail · Kabul</span></div></div><span class="lr-badge"><span class="bdg g">Active</span></span><div class="lr-cell lr-src"><span class="sq" style="--c:#ef6b73"><svg><use href="#i-yt"/></svg></span><div><b>Tech in 60s</b><span>/RM/Tech · 12 files</span></div></div><div class="lr-cell lr-stat"><b>3 / 3</b><span>done today</span></div><div class="lr-cell lr-sch"><b>Tomorrow 8:00</b><div class="pbar inline"><i style="width:100%;background:var(--gr)"></i></div></div><button class="lr-menu" aria-label="More"><svg class="ico"><use href="#i-dots"/></svg></button></div>
+          <div class="lr" data-st="paused" style="--c:#f1a53e"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av">RL</div><div class="lr-id"><b>RM Life</b><span>Hamza Mulakhail · Kabul</span></div></div><span class="lr-badge"><span class="bdg a">Paused</span></span><div class="lr-cell lr-src"><span class="sq" style="--c:var(--dm)"><svg><use href="#i-fldr"/></svg></span><div><b>No source</b><span>No Drive folder linked</span></div></div><div class="lr-cell lr-stat"><b>0 / 2</b><span>needs setup</span></div><div class="lr-cell lr-sch"><button class="btn sm">Link folder</button></div><button class="lr-menu" aria-label="More"><svg class="ico"><use href="#i-dots"/></svg></button></div>
+          <div class="lst-empty" id="pgEmpty" hidden>No pages match your search.</div>
+        </div>
+        <div class="lst-foot">Search and filters work instantly, even with hundreds of pages.</div>
+      </section>
+
+      <!-- DRIVE -->
+      <section class="view" data-view="drive">
+        <div class="vh"><div><h1>Google Drive</h1><p>Primary upload source: Drive folders are scanned automatically and videos publish by schedule.</p></div><div class="vh-r"><button class="btn"><svg class="ico"><use href="#i-up"/></svg>Upload</button><button class="btn acc"><svg class="ico"><use href="#i-plus"/></svg>Link folder</button></div></div>
+        <div class="drv-top">
+          <div class="drv-acc"><div class="drv-logo"><svg class="ico" style="width:24px;height:24px"><use href="#i-drive"/></svg></div><div><h3>hamza@rm.media</h3><p>Google Drive connected · Last sync 8 minutes ago</p></div><span class="bdg g" style="margin-left:auto">Connected</span></div>
+          <div class="ms"><span>Files indexed</span><strong>128</strong><small>Across 6 linked folders</small></div>
+          <div class="ms"><span>Temporary storage</span><strong>0 MB</strong><small>No local files held</small></div>
+        </div>
+        <section class="panel">
+          <div class="ph"><div><h2>Linked Drive folders</h2><p>Scanned every 10 minutes for new videos.</p></div><span class="ml bdg g">Syncing</span></div>
+          <div class="tbl-scroll">
+            <div class="tbl-h"><div>Folder</div><div>Files</div><div>Facebook page</div><div>Schedule</div><div>Status</div></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb" style="color:var(--bl)"><svg class="ico"><use href="#i-fldr"/></svg></div><div><b>Cabin Queue</b><span>/Cabin/Queue</span></div></div><div class="t-cell"><b>31 files</b><span>2 new today</span></div><div class="t-cell"><b>Cabin Dreams</b><span>6 posts/day</span></div><div class="t-cell"><b>Every 10 min</b><span>Next in 2 min</span></div><span class="bdg g">Active</span></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb" style="color:var(--bl)"><svg class="ico"><use href="#i-fldr"/></svg></div><div><b>Tiny Ready</b><span>/Tiny/Ready</span></div></div><div class="t-cell"><b>24 files</b><span>1 new today</span></div><div class="t-cell"><b>TinyVista</b><span>4 posts/day</span></div><div class="t-cell"><b>Every 10 min</b><span>Next in 2 min</span></div><span class="bdg g">Active</span></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb" style="color:var(--bl)"><svg class="ico"><use href="#i-fldr"/></svg></div><div><b>Cozy Videos</b><span>/Cozy/Videos</span></div></div><div class="t-cell"><b>29 files</b><span>No new files</span></div><div class="t-cell"><b>Cozy Vibes</b><span>4 posts/day</span></div><div class="t-cell"><b>Every 10 min</b><span>Next in 2 min</span></div><span class="bdg g">Active</span></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb" style="color:var(--rd)"><svg class="ico"><use href="#i-fldr"/></svg></div><div><b>Nivora Out</b><span>/Nivora/Out</span></div></div><div class="t-cell"><b>18 files</b><span>Paused</span></div><div class="t-cell"><b>Nivora</b><span>Identity error</span></div><div class="t-cell"><b>Paused</b><span>Awaiting reconnect</span></div><span class="bdg r">Attention</span></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb" style="color:var(--bl)"><svg class="ico"><use href="#i-fldr"/></svg></div><div><b>RM Stories</b><span>/RM/Stories</span></div></div><div class="t-cell"><b>14 files</b><span>No change</span></div><div class="t-cell"><b>RM Stories</b><span>3 posts/day</span></div><div class="t-cell"><b>Paused</b><span>Page paused</span></div><span class="bdg a">Paused</span></div>
+            <div class="tbl-r"><div class="f-cell"><div class="thumb" style="color:var(--bl)"><svg class="ico"><use href="#i-fldr"/></svg></div><div><b>RM Tech</b><span>/RM/Tech</span></div></div><div class="t-cell"><b>12 files</b><span>No change</span></div><div class="t-cell"><b>RM Tech</b><span>3 posts/day</span></div><div class="t-cell"><b>Every 10 min</b><span>Next in 2 min</span></div><span class="bdg g">Active</span></div>
+          </div>
+        </section>
+      </section>
+
+      <!-- REPOST -->
+      <section class="view" data-view="repost">
+        <div class="vh"><div><h1>Repost</h1><p>Auto-publish from YouTube, TikTok, Instagram, Facebook, X, Vimeo or a direct URL.</p></div><div class="vh-r"><button class="btn acc" data-open-rp><svg class="ico"><use href="#i-plus"/></svg>New Repost</button></div></div>
+
+        <div class="rp-hero">
+          <div class="rp-copy">
+            <span class="bdg p">Source automation</span>
+            <h2>Turn any source channel into scheduled Facebook posts.</h2>
+            <p>Paste a source link, pick a video type and order, choose your Facebook Pages, set a schedule and save. Google Drive keeps working separately, unchanged.</p>
+            <button class="btn acc" data-open-rp><svg class="ico"><use href="#i-rp"/></svg>Create Repost automation</button>
+          </div>
+          <div class="plt-grid">
+            <div class="plt-chip" style="--c:#ef6b73"><svg class="ico"><use href="#i-yt"/></svg>YouTube</div>
+            <div class="plt-chip" style="--c:var(--bl)"><svg class="ico"><use href="#i-tt"/></svg>TikTok</div>
+            <div class="plt-chip" style="--c:var(--am)"><svg class="ico"><use href="#i-ig"/></svg>Instagram</div>
+            <div class="plt-chip" style="--c:#4285f4"><svg class="ico"><use href="#i-fb"/></svg>Facebook</div>
+            <div class="plt-chip" style="--c:var(--mu)"><svg class="ico"><use href="#i-x"/></svg>X</div>
+            <div class="plt-chip" style="--c:var(--ac2)"><svg class="ico"><use href="#i-link"/></svg>Direct URL</div>
+          </div>
+        </div>
+
+        <div class="sum-grid">
+          <div class="sum-c" style="--c:var(--ac)"><span>Active automations</span><strong>4</strong><small>Running sources</small></div>
+          <div class="sum-c" style="--c:var(--gr)"><span>Published</span><strong>130</strong><small>Via Repost sources</small></div>
+          <div class="sum-c" style="--c:var(--bl)"><span>Duplicates skipped</span><strong>39</strong><small>ID memory protection</small></div>
+          <div class="sum-c" style="--c:var(--am)"><span>Due today</span><strong>5</strong><small>Across all sources</small></div>
+        </div>
+
+        <div class="tb">
+          <div class="srch"><svg><use href="#i-srch"/></svg><input id="rpSrch" placeholder="Search sources or destination pages…"></div>
+          <div class="tabs" id="rpTabs"><button class="tab on" data-f="all">All <em>0</em></button><button class="tab" data-f="active">Active <em>0</em></button><button class="tab" data-f="paused">Paused <em>0</em></button></div>
+        </div>
+
+        <div class="lst" id="rpList">
+          <div class="lr" data-st="active" style="--c:#2fc48a"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av" style="--c:#ef6b73"><svg class="ico"><use href="#i-yt"/></svg></div><div class="lr-id"><b>Cozy Cabin TV → Cabin Dreams</b><span>youtube.com/@cozycabintv</span></div></div><span class="lr-badge"><span class="bdg g">Active</span></span><div class="lr-cell"><b>Shorts · Viral first</b><span>2 posts per day</span></div><div class="lr-cell lr-stat"><b>42 published</b><span>14 skipped</span></div><div class="lr-cell lr-sch"><b>Next 6:30 PM</b><div class="pbar inline"><i style="width:70%;background:var(--gr)"></i></div></div><button class="sw on" aria-label="Toggle"></button></div>
+          <div class="lr" data-st="active" style="--c:#2fc48a"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av" style="--c:#52a5f7"><svg class="ico"><use href="#i-tt"/></svg></div><div class="lr-id"><b>tiny.worlds → TinyVista</b><span>tiktok.com/@tiny.worlds</span></div></div><span class="lr-badge"><span class="bdg g">Active</span></span><div class="lr-cell"><b>Videos · Newest first</b><span>1 post per day</span></div><div class="lr-cell lr-stat"><b>28 published</b><span>9 skipped</span></div><div class="lr-cell lr-sch"><b>Next 2:02 PM</b><div class="pbar inline"><i style="width:46%;background:var(--gr)"></i></div></div><button class="sw on" aria-label="Toggle"></button></div>
+          <div class="lr" data-st="active" style="--c:#2fc48a"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av" style="--c:#f1a53e"><svg class="ico"><use href="#i-ig"/></svg></div><div class="lr-id"><b>calm.reels → Cozy Vibes</b><span>instagram.com/calm.reels</span></div></div><span class="lr-badge"><span class="bdg g">Active</span></span><div class="lr-cell"><b>Reels · Oldest first</b><span>2 posts per day</span></div><div class="lr-cell lr-stat"><b>31 published</b><span>11 skipped</span></div><div class="lr-cell lr-sch"><b>Next 3:00 PM</b><div class="pbar inline"><i style="width:54%;background:var(--gr)"></i></div></div><button class="sw on" aria-label="Toggle"></button></div>
+          <div class="lr" data-st="paused" style="--c:#f1a53e"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av" style="--c:#4285f4"><svg class="ico"><use href="#i-fb"/></svg></div><div class="lr-id"><b>Nature Video Hub → RM Stories</b><span>facebook.com/naturevideohub</span></div></div><span class="lr-badge"><span class="bdg a">Paused</span></span><div class="lr-cell"><b>Videos · Random</b><span>1 post per day</span></div><div class="lr-cell lr-stat"><b>17 published</b><span>5 skipped</span></div><div class="lr-cell lr-sch"><b>Paused</b><div class="pbar inline"><i style="width:20%;background:var(--am)"></i></div></div><button class="sw" aria-label="Toggle"></button></div>
+          <div class="lr" data-st="active" style="--c:#2fc48a"><i class="lr-mark"></i><div class="lr-main"><div class="lr-av" style="--c:#aaa3ff"><svg class="ico"><use href="#i-link"/></svg></div><div class="lr-id"><b>Direct source → RM Tech</b><span>cdn.example.com/feed.mp4</span></div></div><span class="lr-badge"><span class="bdg g">Active</span></span><div class="lr-cell"><b>Direct URL · Newest</b><span>1 post per day</span></div><div class="lr-cell lr-stat"><b>12 published</b><span>0 skipped</span></div><div class="lr-cell lr-sch"><b>Tomorrow 8:00</b><div class="pbar inline"><i style="width:100%;background:var(--gr)"></i></div></div><button class="sw on" aria-label="Toggle"></button></div>
+          <div class="lst-empty" id="rpEmpty" hidden>No automations match your search.</div>
+        </div>
+        <div class="lst-foot"><svg style="width:14px;height:14px;flex:none;fill:none;stroke:var(--gr);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round"><use href="#i-sh"/></svg>Files are downloaded temporarily and deleted after each publish. Only source IDs are stored.</div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" data-view="settings">
+        <div class="vh"><div><h1>Settings</h1><p>Workspace, storage, automation and duplicate protection.</p></div><button class="btn pri">Save changes</button></div>
+        <div class="set-grid">
+          <div class="set-card panel"><h2>Workspace</h2><p>Account and timezone settings.</p><div class="inf-rows"><div class="inf-row"><span>Workspace</span><b>Hamza Workspace</b></div><div class="inf-row"><span>Owner</span><b>Hamza Mulakhail</b></div><div class="inf-row"><span>Timezone</span><b>Asia/Kabul (UTC+4:30)</b></div><div class="inf-row"><span>Language</span><b>English</b></div></div></div>
+          <div class="set-card panel"><h2>Temporary storage</h2><p>Free-plan friendly processing rules.</p><div class="inf-rows"><div class="inf-row"><span>Delete after publishing</span><b style="color:var(--gr)">Enabled</b></div><div class="inf-row"><span>Failed file retention</span><b>30 minutes</b></div><div class="inf-row"><span>Maximum retries</span><b>3 attempts</b></div><div class="inf-row"><span>Maximum file size</span><b>45 MB</b></div></div></div>
+          <div class="set-card panel"><h2>Duplicate protection</h2><p>Prevents the same source video being published twice.</p><div class="inf-rows"><div class="inf-row"><span>Primary check</span><b>Platform + video ID</b></div><div class="inf-row"><span>Secondary check</span><b>Channel + duration + title</b></div><div class="inf-row"><span>Stored IDs</span><b>12,480</b></div><div class="inf-row"><span>Database size</span><b>1.4 MB</b></div></div></div>
+          <div class="set-card panel"><h2>System health</h2><p>Cloudflare Worker and D1 performance.</p><div class="inf-rows"><div class="inf-row"><span>Health score</span><b style="color:var(--gr)">85 / 100</b></div><div class="inf-row"><span>Worker response</span><b>41 ms</b></div><div class="inf-row"><span>D1 database</span><b>22 ms</b></div><div class="inf-row"><span>Facebook API</span><b style="color:var(--gr)">Healthy</b></div></div></div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<nav class="mob-nav">
+  <button class="on" data-go="dash"><svg class="ico"><use href="#i-dash"/></svg>Home</button>
+  <button data-go="posts"><svg class="ico"><use href="#i-posts"/></svg>Posts</button>
+  <button data-go="pages"><svg class="ico"><use href="#i-pages"/></svg>Pages</button>
+  <button data-go="drive"><svg class="ico"><use href="#i-drive"/></svg>Drive</button>
+  <button data-go="repost"><svg class="ico"><use href="#i-rp"/></svg>Repost</button>
+  <button data-go="settings"><svg class="ico"><use href="#i-set"/></svg>Settings</button>
+</nav>
+
+<!-- REPOST WIZARD -->
+<div class="ov" id="rpModal" hidden>
+  <div class="modal">
+    <div class="mh"><h2>New Repost automation</h2><p id="wzLbl">Step 1 of 5 · Source platform</p><div class="wiz-steps"><i class="on"></i><i></i><i></i><i></i><i></i></div></div>
+    <div class="mb">
+      <section class="ws on" data-step="1">
+        <div class="ws-lbl">Choose source platform</div>
+        <div class="plt-tiles" id="pltTiles">
+          <button class="plt-t on" style="--c:#ef6b73" data-pl="YouTube" data-ic="i-yt"><svg class="ico"><use href="#i-yt"/></svg>YouTube</button>
+          <button class="plt-t" style="--c:#52a5f7" data-pl="TikTok" data-ic="i-tt"><svg class="ico"><use href="#i-tt"/></svg>TikTok</button>
+          <button class="plt-t" style="--c:#f1a53e" data-pl="Instagram" data-ic="i-ig"><svg class="ico"><use href="#i-ig"/></svg>Instagram</button>
+          <button class="plt-t" style="--c:#4285f4" data-pl="Facebook" data-ic="i-fb"><svg class="ico"><use href="#i-fb"/></svg>Facebook</button>
+          <button class="plt-t" style="--c:#98a2b4" data-pl="X" data-ic="i-x"><svg class="ico"><use href="#i-x"/></svg>X</button>
+          <button class="plt-t" style="--c:#1ab7ea" data-pl="Vimeo" data-ic="i-vm"><svg class="ico"><use href="#i-vm"/></svg>Vimeo</button>
+          <button class="plt-t" style="--c:#aaa3ff" data-pl="Direct URL" data-ic="i-link"><svg class="ico"><use href="#i-link"/></svg>Direct URL</button>
+        </div>
+        <div class="grp"><label>Channel, profile or source link</label><input class="field" id="srcUrl" placeholder="https://youtube.com/@channel"></div>
+        <button class="btn acc" id="anlBtn">Analyse source</button>
+        <div class="prev-box" id="anlPrev">Paste a source link and press Analyse.</div>
+      </section>
+
+      <section class="ws" data-step="2">
+        <div class="ws-lbl">Video type</div>
+        <div class="opts" data-sg><button class="opt on">Shorts</button><button class="opt">Long videos</button><button class="opt">Both</button><button class="opt">Reels</button></div>
+        <div class="ws-lbl">Selection order</div>
+        <div class="opts" data-sg><button class="opt on">Most viral first</button><button class="opt">Newest first</button><button class="opt">Oldest first</button><button class="opt">Random</button></div>
+        <div class="fg2">
+          <div class="grp"><label>Minimum views</label><select class="field"><option>No minimum</option><option selected>50,000</option><option>100,000</option><option>500,000</option></select></div>
+          <div class="grp"><label>Maximum length</label><select class="field"><option>1 minute</option><option selected>3 minutes</option><option>10 minutes</option><option>No limit</option></select></div>
+        </div>
+        <div class="sn"><svg class="ico"><use href="#i-sh"/></svg>Duplicate protection is always on. Source video IDs are stored and skipped automatically.</div>
+      </section>
+
+      <section class="ws" data-step="3">
+        <div class="ws-lbl">Destination Facebook Pages</div>
+        <div class="chk-lst">
+          <button class="chk-r on"><span class="chk-box"><svg class="ico"><use href="#i-chk"/></svg></span><span class="chk-cp"><b>Cabin Dreams</b><small>Kevin Ramos · Active</small></span><span class="bdg g">Connected</span></button>
+          <button class="chk-r"><span class="chk-box"><svg class="ico"><use href="#i-chk"/></svg></span><span class="chk-cp"><b>TinyVista</b><small>Daniel Torres · Active</small></span><span class="bdg g">Connected</span></button>
+          <button class="chk-r"><span class="chk-box"><svg class="ico"><use href="#i-chk"/></svg></span><span class="chk-cp"><b>Cozy Vibes</b><small>Daniel Torres · Active</small></span><span class="bdg g">Connected</span></button>
+          <button class="chk-r"><span class="chk-box"><svg class="ico"><use href="#i-chk"/></svg></span><span class="chk-cp"><b>RM Tech</b><small>Hamza Mulakhail · Active</small></span><span class="bdg g">Connected</span></button>
+        </div>
+      </section>
+
+      <section class="ws" data-step="4">
+        <div class="ws-lbl">Publishing schedule</div>
+        <div class="fg2">
+          <div class="grp"><label>Timezone</label><select class="field"><option selected>Asia/Kabul (UTC+4:30)</option><option>America/New_York</option><option>UTC</option></select></div>
+          <div class="grp"><label>Videos per day</label><select class="field"><option>1 video</option><option selected>2 videos</option><option>3 videos</option><option>4 videos</option></select></div>
+        </div>
+        <div class="grp"><label>Publish times</label><input class="field" value="10:00 AM, 6:30 PM"></div>
+        <div class="grp"><label>Active days</label><div class="opts"><button class="opt on">Mon</button><button class="opt on">Tue</button><button class="opt on">Wed</button><button class="opt on">Thu</button><button class="opt on">Fri</button><button class="opt on">Sat</button><button class="opt on">Sun</button></div></div>
+        <div class="grp"><label>Caption template</label><textarea class="field">{{title}}
+
+Follow for more great videos.
+#viral #video</textarea></div>
+      </section>
+
+      <section class="ws" data-step="5">
+        <div class="ws-lbl">New upload behaviour</div>
+        <div class="opts" data-sg><button class="opt on">Publish immediately</button><button class="opt">Add to next slot</button><button class="opt">Publish after delay</button><button class="opt">Off</button></div>
+        <div class="fg2">
+          <div class="grp"><label>Delay when selected</label><select class="field"><option>15 minutes</option><option selected>30 minutes</option><option>1 hour</option></select></div>
+          <div class="grp"><label>Schedule conflict</label><input class="field" value="Move to next free slot" disabled></div>
+        </div>
+        <div class="sn"><svg class="ico"><use href="#i-sh"/></svg>Videos are downloaded temporarily, uploaded to your Facebook Page and deleted immediately after. Only source IDs are saved to prevent duplicate publishing.</div>
+      </section>
+    </div>
+
+    <div class="mf">
+      <button class="btn" id="wzCancel">Cancel</button>
+      <button class="btn" id="wzBack" hidden>Back</button>
+      <div class="sp"></div>
+      <button class="btn acc" id="wzNext">Continue</button>
+      <button class="btn acc" id="wzSave" hidden><svg class="ico"><use href="#i-chk"/></svg>Save Repost</button>
+    </div>
+  </div>
+</div>
+
+<!-- NEW POST MODAL -->
+<div class="ov" id="postModal" hidden>
+  <div class="modal" style="width:min(560px,100%)">
+    <div class="mh"><h2>New post</h2><p>Add a manual post from Google Drive or upload a video file.</p></div>
+    <div class="mb">
+      <div class="fg2">
+        <div class="grp"><label>Facebook Page</label><select class="field"><option>Cabin Dreams</option><option>TinyVista</option><option>Cozy Vibes</option><option>RM Tech</option></select></div>
+        <div class="grp"><label>Source</label><select class="field"><option>Google Drive</option><option>Upload video</option></select></div>
+      </div>
+      <div class="grp"><label>Video file</label><div class="prev-box"><svg class="ico"><use href="#i-up"/></svg>Choose a Drive file or upload a video.</div></div>
+      <div class="grp"><label>Caption</label><textarea class="field" placeholder="Write the post caption…"></textarea></div>
+    </div>
+    <div class="mf"><button class="btn" id="closePost">Cancel</button><div class="sp"></div><button class="btn acc" id="savePost">Save to queue</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden>
+  <svg class="ico"><use href="#i-chk"/></svg>
+  <div><b id="tTitle">Saved</b><span id="tText">Changes saved.</span></div>
+</div>
+
+<script>
+(function(){
+  const q=(s,p=document)=>p.querySelector(s);
+  const qa=(s,p=document)=>Array.from(p.querySelectorAll(s));
+  const viewLabels={
+    dash:["Dashboard","Live publishing overview"],
+    posts:["Posts","Queue, published and failed videos"],
+    pages:["Facebook Pages","Connected pages and their status"],
+    drive:["Google Drive","Primary upload source"],
+    repost:["Repost","Automation from external sources"],
+    settings:["Settings","Workspace, storage and protection"]
+  };
+
+  function goView(name){
+    qa(".view").forEach(v=>v.classList.toggle("on",v.dataset.view===name));
+    qa("[data-go]").forEach(b=>b.classList.toggle("on",b.dataset.go===name));
+    const l=viewLabels[name]||[name,""];
+    q("#topTitle").textContent=l[0];
+    q("#topSub").textContent=l[1];
+    document.body.classList.remove("sb-open");
+    window.scrollTo({top:0,behavior:"smooth"});
+  }
+  qa("[data-go]").forEach(b=>b.addEventListener("click",()=>goView(b.dataset.go)));
+
+  q("#menuBtn").addEventListener("click",e=>{e.stopPropagation();document.body.classList.toggle("sb-open")});
+  document.addEventListener("click",e=>{
+    if(document.body.classList.contains("sb-open")&&!e.target.closest(".sb")&&!e.target.closest("#menuBtn"))
+      document.body.classList.remove("sb-open");
+  });
+
+  q("#themeBtn").addEventListener("click",()=>{
+    const light=document.documentElement.dataset.theme==="light";
+    document.documentElement.dataset.theme=light?"dark":"light";
+    q("#themeIco").innerHTML='<use href="'+(light?"#i-moon":"#i-sun")+'"></use>';
+  });
+
+  function countUp(el,target){
+    let s=null;
+    const run=t=>{
+      if(!s)s=t;
+      const p=Math.min((t-s)/760,1);
+      el.textContent=Math.round(target*(1-Math.pow(1-p,3)));
+      if(p<1)requestAnimationFrame(run);
+    };
+    requestAnimationFrame(run);
+  }
+  qa("[data-cnt]").forEach(el=>countUp(el,+el.dataset.cnt));
+
+  /* ===== Continuous flow animation ===== */
+  const reduce=window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const normal=[
+    [0,"Scanning","Detected","b","var(--bl)"],
+    [600,"Downloading","Downloading","p","var(--ac)"],
+    [1400,"Processing","Processing","b","var(--bl)"],
+    [2100,"Uploading","Uploading","a","var(--am)"],
+    [2900,"Verified","Published","g","var(--gr)"]
+  ];
+  const skip=[
+    [0,"Scanning","Detected","b","var(--bl)"],
+    [700,"Checking ID","Checking ID","b","var(--bl)"],
+    [1500,"Remembered","Duplicate skipped","d","var(--dm)"]
+  ];
+  const jobs=[
+    {src:"drive",page:"c1",title:"Rainy cabin night",route:"Google Drive → Cabin Dreams"},
+    {src:"yt",page:"c2",title:"Cozy cabin shorts",route:"YouTube → TinyVista"},
+    {src:"tt",page:"c3",title:"Tiny fairy village",route:"TikTok → Cozy Vibes"},
+    {src:"ig",page:"c1",title:"Fireplace evening reel",route:"Instagram → Cabin Dreams"},
+    {src:"drive",page:"c2",title:"Snowy village morning",route:"Google Drive → TinyVista",skip:true}
+  ];
+  const CYCLE=4300;
+  let ji=0,timers=[],raf=0;
+
+  function later(fn,ms){timers.push(setTimeout(fn,ms))}
+
+  function sweep(id,duration){
+    const el=q("#"+id);
+    if(!el||reduce||!el.animate)return;
+    el.animate(
+      [
+        {strokeDashoffset:18,opacity:0},
+        {strokeDashoffset:5,opacity:1,offset:.15},
+        {strokeDashoffset:-80,opacity:1,offset:.85},
+        {strokeDashoffset:-100,opacity:0}
+      ],
+      {duration:duration,easing:"cubic-bezier(.45,.05,.35,1)"}
+    );
+  }
+
+  function runFlow(){
+    timers.forEach(clearTimeout);timers=[];
+    cancelAnimationFrame(raf);
+    const j=jobs[ji++%jobs.length];
+    const steps=j.skip?skip:normal;
+    const dur=j.skip?1800:3000;
+
+    qa(".fn").forEach(n=>n.classList.remove("hot"));
+    qa(".fp").forEach(n=>n.classList.remove("live"));
+
+    const src=q('[data-src="'+j.src+'"]');
+    const eng=q("#eng");
+    const bdg=q("#fBdg"),bar=q("#fBar"),pct=q("#fPct"),msg=q("#fMsg"),st=q("#engStatus");
+
+    if(src)src.classList.add("hot");
+    msg.innerHTML="<b>"+j.title+"</b> · "+j.route;
+
+    steps.forEach(s=>{
+      later(()=>{
+        st.textContent=s[1];
+        bdg.className="bdg "+s[3];
+        bdg.textContent=s[2];
+        bar.style.background=s[4];
+      },s[0]);
+    });
+
+    later(()=>sweep("gl-"+j.src,1100),300);
+    later(()=>{eng.classList.add("beat");later(()=>eng.classList.remove("beat"),550)},1350);
+
+    if(!j.skip){
+      later(()=>sweep("go-"+j.page,1000),1900);
+      later(()=>{const p=q('[data-fp="'+j.page+'"]');if(p)p.classList.add("live")},2850);
+    }
+
+    const t0=performance.now();
+    function tick(now){
+      const raw=Math.min(1,(now-t0)/dur);
+      const eased=raw<.5?2*raw*raw:1-Math.pow(-2*raw+2,2)/2;
+      const v=eased*100;
+      bar.style.width=v+"%";
+      pct.textContent=Math.round(v)+"%";
+      if(raw<1)raf=requestAnimationFrame(tick);
+    }
+    bar.style.width="0%";
+    pct.textContent="0%";
+    raf=requestAnimationFrame(tick);
+  }
+  runFlow();
+  setInterval(runFlow,CYCLE);
+
+  /* ===== Lists: search, tabs, auto counts ===== */
+  function setupList(listId,searchId,tabsId,emptyId){
+    const list=q("#"+listId);
+    if(!list)return;
+    const empty=q("#"+emptyId);
+    const tabs=q("#"+tabsId);
+    const search=q("#"+searchId);
+    let filter="all";
+
+    function updateCounts(){
+      const rows=qa(".lr",list);
+      qa(".tab",tabs).forEach(t=>{
+        const f=t.dataset.f;
+        const n=f==="all"?rows.length:rows.filter(r=>r.dataset.st.split(" ").includes(f)).length;
+        const em=q("em",t);
+        if(em)em.textContent=n;
+      });
+    }
+
+    function apply(){
+      const rows=qa(".lr",list);
+      const term=(search.value||"").trim().toLowerCase();
+      let vis=0;
+      rows.forEach(r=>{
+        const okFilter=filter==="all"||r.dataset.st.split(" ").includes(filter);
+        const okText=!term||r.textContent.toLowerCase().includes(term);
+        const show=okFilter&&okText;
+        r.classList.toggle("hide",!show);
+        if(show)vis++;
+      });
+      if(empty)empty.hidden=vis>0;
+      updateCounts();
+    }
+
+    search.addEventListener("input",apply);
+    tabs.addEventListener("click",e=>{
+      const t=e.target.closest(".tab");
+      if(!t)return;
+      qa(".tab",tabs).forEach(x=>x.classList.remove("on"));
+      t.classList.add("on");
+      filter=t.dataset.f;
+      apply();
+    });
+    list._apply=apply;
+    apply();
+  }
+  setupList("pgList","pgSrch","pgTabs","pgEmpty");
+  setupList("rpList","rpSrch","rpTabs","rpEmpty");
+
+  function syncRepostNav(){
+    q("#rpNavCount").textContent=qa("#rpList .lr").length;
+  }
+  syncRepostNav();
+
+  /* Toggle switches in Repost list */
+  document.addEventListener("click",e=>{
+    const sw=e.target.closest(".sw");
+    if(!sw)return;
+    sw.classList.toggle("on");
+    const row=sw.closest(".lr");
+    if(row){
+      const on=sw.classList.contains("on");
+      row.dataset.st=on?"active":"paused";
+      const b=q(".lr-badge .bdg",row);
+      if(b){b.className="bdg "+(on?"g":"a");b.textContent=on?"Active":"Paused"}
+      row.style.setProperty("--c",on?"#2fc48a":"#f1a53e");
+      const list=row.closest(".lst");
+      if(list&&list._apply)list._apply();
+    }
+  });
+
+  qa("[data-sg]").forEach(g=>{
+    g.addEventListener("click",e=>{
+      const o=e.target.closest(".opt");
+      if(!o)return;
+      qa(".opt",g).forEach(x=>x.classList.remove("on"));
+      o.classList.add("on");
+    });
+  });
+  qa("#rpModal .ws:nth-of-type(4) .opts:not([data-sg]) .opt").forEach(o=>{
+    o.addEventListener("click",()=>o.classList.toggle("on"));
+  });
+  qa(".chk-r").forEach(r=>r.addEventListener("click",()=>r.classList.toggle("on")));
+
+  /* ===== Repost wizard ===== */
+  const rpModal=q("#rpModal");
+  const wzSteps=qa(".ws");
+  const wzDots=qa(".wiz-steps i");
+  const stepNames=["Source platform","Content rules","Facebook Pages","Publishing schedule","New upload behaviour"];
+  let wzStep=1,analysed=false,pl="YouTube",ic="i-yt",col="#ef6b73";
+
+  function setStep(n){
+    wzStep=n;
+    wzSteps.forEach(s=>s.classList.toggle("on",+s.dataset.step===n));
+    wzDots.forEach((d,i)=>d.classList.toggle("on",i<n));
+    q("#wzLbl").textContent="Step "+n+" of 5 · "+stepNames[n-1];
+    q("#wzBack").hidden=n===1;
+    q("#wzNext").hidden=n===5;
+    q("#wzSave").hidden=n!==5;
+    q("#rpModal .mb").scrollTop=0;
+  }
+  function openRp(){rpModal.hidden=false;setStep(1);document.body.style.overflow="hidden"}
+  function closeRp(){rpModal.hidden=true;document.body.style.overflow=""}
+
+  qa("[data-open-rp]").forEach(b=>b.addEventListener("click",openRp));
+  q("#wzCancel").addEventListener("click",closeRp);
+  rpModal.addEventListener("click",e=>{if(e.target===rpModal)closeRp()});
+
+  qa("#pltTiles .plt-t").forEach(t=>t.addEventListener("click",()=>{
+    qa("#pltTiles .plt-t").forEach(x=>x.classList.remove("on"));
+    t.classList.add("on");
+    pl=t.dataset.pl;ic=t.dataset.ic;
+    col=t.style.getPropertyValue("--c").trim()||"#7567f2";
+    analysed=false;
+    q("#anlBtn").textContent="Analyse source";
+    q("#anlPrev").textContent="Paste a "+pl+" source link and press Analyse.";
+  }));
+
+  q("#anlBtn").addEventListener("click",()=>{
+    const url=q("#srcUrl").value.trim();
+    if(!url){showToast("Source link required","Paste a channel or profile link first.");return}
+    const btn=q("#anlBtn");
+    btn.disabled=true;btn.textContent="Analysing…";
+    setTimeout(()=>{
+      const res={
+        YouTube:["Cozy Cabin TV","428 videos · Shorts and long"],
+        TikTok:["tiny.worlds","312 videos"],
+        Instagram:["calm.reels","186 reels"],
+        Facebook:["Nature Video Hub","244 videos"],
+        X:["Daily Visuals","129 videos"],
+        Vimeo:["Visual Stories","84 videos"],
+        "Direct URL":["Direct source","MP4 detected"]
+      };
+      const r=res[pl]||["Source","Verified"];
+      q("#anlPrev").innerHTML=
+        '<div class="lr-av" style="--c:'+col+'"><svg class="ico"><use href="#'+ic+'"/></svg></div>'+
+        '<div style="min-width:0"><b style="display:block;font-size:11px;color:var(--tx)">'+esc(r[0])+'</b>'+
+        '<span style="display:block;color:var(--dm);font-size:9px">'+esc(r[1])+'</span></div>'+
+        '<span class="bdg g" style="margin-left:auto">Verified</span>';
+      analysed=true;btn.disabled=false;btn.textContent="Analysed";
+    },850);
+  });
+
+  q("#wzNext").addEventListener("click",()=>{
+    if(wzStep===1&&!analysed){showToast("Analyse the source first","Confirm the account before continuing.");return}
+    if(wzStep===3&&!q(".chk-r.on")){showToast("Select a page","Choose at least one Facebook Page.");return}
+    if(wzStep<5)setStep(wzStep+1);
+  });
+  q("#wzBack").addEventListener("click",()=>{if(wzStep>1)setStep(wzStep-1)});
+
+  q("#wzSave").addEventListener("click",()=>{
+    const nameEl=q("#anlPrev b");
+    const name=nameEl?nameEl.textContent:pl+" source";
+    const pages=qa(".chk-r.on .chk-cp b").map(b=>b.textContent);
+    const page=pages.length>1?pages[0]+" +"+(pages.length-1):(pages[0]||"Cabin Dreams");
+    const url=q("#srcUrl").value||"source";
+    const type=(q('#rpModal [data-step="2"] [data-sg] .opt.on')||{}).textContent||"Shorts";
+    const order=(qa('#rpModal [data-step="2"] [data-sg]')[1]?qa('#rpModal [data-step="2"] [data-sg]')[1].querySelector(".opt.on"):null);
+    const orderText=order?order.textContent:"Viral first";
+
+    const row=document.createElement("div");
+    row.className="lr";
+    row.dataset.st="active";
+    row.style.setProperty("--c","#2fc48a");
+    row.innerHTML=
+      '<i class="lr-mark"></i>'+
+      '<div class="lr-main"><div class="lr-av" style="--c:'+col+'"><svg class="ico"><use href="#'+ic+'"/></svg></div>'+
+      '<div class="lr-id"><b>'+esc(name)+' → '+esc(page)+'</b><span>'+esc(url)+'</span></div></div>'+
+      '<span class="lr-badge"><span class="bdg g">Active</span></span>'+
+      '<div class="lr-cell"><b>'+esc(type)+' · '+esc(orderText.replace(" first",""))+'</b><span>2 posts per day</span></div>'+
+      '<div class="lr-cell lr-stat"><b>0 published</b><span>0 skipped</span></div>'+
+      '<div class="lr-cell lr-sch"><b>Next 6:30 PM</b><div class="pbar inline"><i style="width:4%;background:var(--gr)"></i></div></div>'+
+      '<button class="sw on" aria-label="Toggle"></button>';
+
+    const list=q("#rpList");
+    list.insertBefore(row,list.firstChild);
+    if(list._apply)list._apply();
+    syncRepostNav();
+
+    analysed=false;
+    q("#srcUrl").value="";
+    q("#anlBtn").textContent="Analyse source";
+    q("#anlPrev").textContent="Paste a "+pl+" source link and press Analyse.";
+
+    closeRp();
+    goView("repost");
+    showToast("Repost saved","Source will be scanned and published by schedule.");
+  });
+
+  /* ===== New post modal (Posts page only) ===== */
+  const postModal=q("#postModal");
+  function openPost(){postModal.hidden=false;document.body.style.overflow="hidden"}
+  function closePost(){postModal.hidden=true;document.body.style.overflow=""}
+  qa("[data-open-post]").forEach(b=>b.addEventListener("click",openPost));
+  q("#closePost").addEventListener("click",closePost);
+  postModal.addEventListener("click",e=>{if(e.target===postModal)closePost()});
+  q("#savePost").addEventListener("click",()=>{closePost();showToast("Post saved","Added to the publishing queue.")});
+
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){closeRp();closePost();document.body.classList.remove("sb-open")}
+  });
+
+  function showToast(title,text){
+    const t=q("#toast");
+    q("#tTitle").textContent=title;
+    q("#tText").textContent=text;
+    t.hidden=false;
+    clearTimeout(window._tt);
+    window._tt=setTimeout(()=>{t.hidden=true},3200);
+  }
+
+  function esc(v){
+    return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));
+  }
+})();
+</script>
+</body>
+</html>

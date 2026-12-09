@@ -50,6 +50,17 @@ export const icons = {
   sparkles: () => svg('<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>'),
   video: () => svg('<rect x="2" y="5" width="14" height="14" rx="2.5"/><polygon points="23 7 16 12 23 17 23 7"/>', 'icon-mirror'),
   spinner: () => svg('<path d="M21 12a9 9 0 1 1-6.219-8.56"/>', 'icon-spin'),
+  youtube: () => svg('<rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/>'),
+  tiktok: () => svg('<path d="M14 3v11a4 4 0 1 1-4-4"/><path d="M14 6a5 5 0 0 0 5 5"/>'),
+  instagram: () => svg('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17 7h.01"/>'),
+  facebook: () => svg('<path d="M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v6h4v-6h3l1-4h-4V8Z"/>'),
+  xSocial: () => svg('<path d="m4 4 16 16M20 4 4 20"/>'),
+  vimeo: () => svg('<path d="M4 8c2-3 5-4 6 0l2 8c2-2 5-6 5-8 0-1-1-1-3 0 1-4 7-5 7-1 0 4-8 14-11 14-3 0-3-10-5-10-1 0-2 1-3 3"/>'),
+  drive: () => svg('<path d="M3 19V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'),
+  bolt: () => svg('<path d="m13 2-9 12h8l-1 8 9-12h-8Z"/>'),
+  menu: () => svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  upload: () => svg('<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>'),
+  moreVertical: () => svg('<circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>'),
 };
 
 export const illustrations = {
@@ -57,36 +68,36 @@ export const illustrations = {
     <svg class="empty-svg" viewBox="0 0 160 110" fill="none" aria-hidden="true">
       <defs>
         <linearGradient id="illuG1" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="var(--accent-1)" stop-opacity="0.35"/>
-          <stop offset="100%" stop-color="var(--accent-2)" stop-opacity="0.1"/>
+          <stop offset="0%" stop-color="var(--ac)" stop-opacity="0.35"/>
+          <stop offset="100%" stop-color="var(--bl)" stop-opacity="0.12"/>
         </linearGradient>
       </defs>
       <circle cx="80" cy="55" r="46" fill="url(#illuG1)"/>
-      <rect x="36" y="26" width="88" height="58" rx="12" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.5"/>
-      <rect x="46" y="38" width="28" height="28" rx="8" fill="var(--accent-soft)" stroke="var(--accent-1)" stroke-opacity="0.5"/>
-      <line x1="84" y1="44" x2="114" y2="44" stroke="var(--text-muted)" stroke-width="2.5" stroke-linecap="round"/>
-      <line x1="84" y1="54" x2="106" y2="54" stroke="var(--border-strong)" stroke-width="2.5" stroke-linecap="round"/>
-      <circle cx="60" cy="52" r="5" fill="var(--accent-1)"/>
-      <circle cx="118" cy="78" r="13" fill="var(--surface-1)" stroke="var(--accent-2)" stroke-width="1.8"/>
-      <path d="M118 73v10m-5-5h10" stroke="var(--accent-2)" stroke-width="2" stroke-linecap="round"/>
+      <rect x="36" y="26" width="88" height="58" rx="12" fill="var(--card2)" stroke="var(--ln2)" stroke-width="1.5"/>
+      <rect x="46" y="38" width="28" height="28" rx="8" fill="var(--soft)" stroke="var(--ac)" stroke-opacity="0.5"/>
+      <line x1="84" y1="44" x2="114" y2="44" stroke="var(--mu)" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="84" y1="54" x2="106" y2="54" stroke="var(--ln2)" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="60" cy="52" r="5" fill="var(--ac)"/>
+      <circle cx="118" cy="78" r="13" fill="var(--card)" stroke="var(--bl)" stroke-width="1.8"/>
+      <path d="M118 73v10m-5-5h10" stroke="var(--bl)" stroke-width="2" stroke-linecap="round"/>
     </svg>
   `,
   noSearch: () => `
     <svg class="empty-svg" viewBox="0 0 160 110" fill="none" aria-hidden="true">
-      <circle cx="78" cy="54" r="40" fill="var(--surface-3)" opacity="0.65"/>
-      <circle cx="72" cy="50" r="22" fill="var(--surface-2)" stroke="var(--accent-1)" stroke-width="2"/>
-      <line x1="88" y1="66" x2="108" y2="86" stroke="var(--accent-2)" stroke-width="3.5" stroke-linecap="round"/>
-      <path d="M65 50h14" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="78" cy="54" r="40" fill="var(--soft)" opacity="0.65"/>
+      <circle cx="72" cy="50" r="22" fill="var(--card2)" stroke="var(--ac)" stroke-width="2"/>
+      <line x1="88" y1="66" x2="108" y2="86" stroke="var(--ac2)" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M65 50h14" stroke="var(--mu)" stroke-width="2" stroke-linecap="round"/>
     </svg>
   `,
   noLogs: () => `
     <svg class="empty-svg" viewBox="0 0 160 110" fill="none" aria-hidden="true">
-      <rect x="42" y="20" width="76" height="72" rx="12" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width="1.5"/>
-      <line x1="56" y1="40" x2="104" y2="40" stroke="var(--border-strong)" stroke-width="2.5" stroke-linecap="round"/>
-      <line x1="56" y1="54" x2="96" y2="54" stroke="var(--border-strong)" stroke-width="2.5" stroke-linecap="round"/>
-      <line x1="56" y1="68" x2="84" y2="68" stroke="var(--border-strong)" stroke-width="2.5" stroke-linecap="round"/>
-      <circle cx="112" cy="78" r="13" fill="var(--surface-1)" stroke="var(--success)" stroke-width="1.8"/>
-      <polyline points="107 78 110.5 81.5 117 74.5" stroke="var(--success)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="42" y="20" width="76" height="72" rx="12" fill="var(--card2)" stroke="var(--ln2)" stroke-width="1.5"/>
+      <line x1="56" y1="40" x2="104" y2="40" stroke="var(--ln2)" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="56" y1="54" x2="96" y2="54" stroke="var(--ln2)" stroke-width="2.5" stroke-linecap="round"/>
+      <line x1="56" y1="68" x2="84" y2="68" stroke="var(--ln2)" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="112" cy="78" r="13" fill="var(--card)" stroke="var(--gr)" stroke-width="1.8"/>
+      <polyline points="107 78 110.5 81.5 117 74.5" stroke="var(--gr)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
   `,
 };

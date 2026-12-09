@@ -118,15 +118,23 @@ export function detectRepostPlatform(rawUrl) {
   }
 }
 
-export async function getRepostEngineConfig(env, licenseId) {
-  const scopeKey = scopeKeyForLicense(licenseId);
-  const row = await env.DB.prepare(
+export async function getRepostEngineConfig(env, licenseId = null) {
+  let row = await env.DB.prepare(
     `SELECT runner_mode, engine_url, encrypted_engine_secret,
             github_repo, github_branch, encrypted_github_token, app_origin, updated_at
-     FROM repost_settings WHERE scope_key = ?`
-  )
-    .bind(scopeKey)
-    .first();
+     FROM repost_settings WHERE scope_key = 'admin'`
+  ).first();
+
+  if (!row && licenseId != null) {
+    const scopeKey = scopeKeyForLicense(licenseId);
+    row = await env.DB.prepare(
+      `SELECT runner_mode, engine_url, encrypted_engine_secret,
+              github_repo, github_branch, encrypted_github_token, app_origin, updated_at
+       FROM repost_settings WHERE scope_key = ?`
+    )
+      .bind(scopeKey)
+      .first();
+  }
 
   if (!row) {
     return {
@@ -763,10 +771,12 @@ export async function executeRepostItem(env, source, page, item) {
     });
   }
 
-  const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || '').trim();
+  const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || page.default_relay_url || '').trim();
   const resolvedEncryptedSecret = page.pool_relay_url
     ? page.pool_encrypted_relay_secret || ''
-    : page.encrypted_relay_secret || '';
+    : page.upload_relay_url
+      ? page.encrypted_relay_secret || ''
+      : page.default_encrypted_relay_secret || '';
 
   let uploadRelaySecret = '';
   if (resolvedRelayUrl && resolvedEncryptedSecret) {
@@ -945,12 +955,16 @@ export async function claimGithubRepostJob(request, env, body) {
 
   const page = await env.DB.prepare(
     `SELECT p.*,
-            us.relay_url AS pool_relay_url,
-            us.encrypted_relay_secret AS pool_encrypted_relay_secret
+            COALESCE(us.relay_url, '') AS pool_relay_url,
+            COALESCE(us.encrypted_relay_secret, '') AS pool_encrypted_relay_secret,
+            COALESCE(us_def.relay_url, '') AS default_relay_url,
+            COALESCE(us_def.encrypted_relay_secret, '') AS default_encrypted_relay_secret
      FROM pages p
      LEFT JOIN upload_servers us
        ON us.id = p.upload_server_id
       AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
+     LEFT JOIN upload_servers us_def
+       ON us_def.id = (SELECT id FROM upload_servers WHERE license_id IS NULL AND is_default = 1 ORDER BY id DESC LIMIT 1)
      WHERE p.id = ?`
   )
     .bind(source.page_id)
@@ -958,10 +972,12 @@ export async function claimGithubRepostJob(request, env, body) {
   if (!page) return { error: 'Target Facebook Page not found', status: 404 };
 
   const pageToken = await decryptText(page.encrypted_page_token, env.ENCRYPTION_KEY);
-  const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || '').trim();
+  const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || page.default_relay_url || '').trim();
   const resolvedEncryptedSecret = page.pool_relay_url
     ? page.pool_encrypted_relay_secret || ''
-    : page.encrypted_relay_secret || '';
+    : page.upload_relay_url
+      ? page.encrypted_relay_secret || ''
+      : page.default_encrypted_relay_secret || '';
   let uploadRelaySecret = '';
   if (resolvedRelayUrl && resolvedEncryptedSecret) {
     uploadRelaySecret = await decryptText(resolvedEncryptedSecret, env.ENCRYPTION_KEY).catch(() => '');
@@ -1099,7 +1115,10 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
             p.fb_page_id, p.name AS page_name, p.encrypted_page_token,
             p.status AS page_status, p.timezone AS page_timezone,
             p.upload_relay_url, p.encrypted_relay_secret,
-            us.relay_url AS pool_relay_url, us.encrypted_relay_secret AS pool_encrypted_relay_secret,
+            COALESCE(us.relay_url, '') AS pool_relay_url,
+            COALESCE(us.encrypted_relay_secret, '') AS pool_encrypted_relay_secret,
+            COALESCE(us_def.relay_url, '') AS default_relay_url,
+            COALESCE(us_def.encrypted_relay_secret, '') AS default_encrypted_relay_secret,
             a.status AS account_status,
             l.status AS license_status, l.expires_at AS license_expires_at, l.global_pause AS license_global_pause,
             (SELECT COUNT(*) FROM repost_queue rq WHERE rq.source_id = rs.id AND rq.status = 'queued') AS queued_count,
@@ -1111,6 +1130,8 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
      LEFT JOIN upload_servers us
        ON us.id = p.upload_server_id
       AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
+     LEFT JOIN upload_servers us_def
+       ON us_def.id = (SELECT id FROM upload_servers WHERE license_id IS NULL AND is_default = 1 ORDER BY id DESC LIMIT 1)
      WHERE rs.status = 'active'`
   ).all();
 
@@ -1247,6 +1268,8 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
       encrypted_relay_secret: src.encrypted_relay_secret,
       pool_relay_url: src.pool_relay_url,
       pool_encrypted_relay_secret: src.pool_encrypted_relay_secret,
+      default_relay_url: src.default_relay_url,
+      default_encrypted_relay_secret: src.default_encrypted_relay_secret,
     };
     await executeRepostItem(env, src, pageProxy, nextItem).catch(() => null);
     break;

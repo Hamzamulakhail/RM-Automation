@@ -107,6 +107,7 @@ async function initSchema(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       key_hash TEXT NOT NULL UNIQUE,
       key_prefix TEXT NOT NULL DEFAULT '',
+      encrypted_key TEXT,
       label TEXT NOT NULL DEFAULT '',
       max_pages INTEGER NOT NULL DEFAULT 20,
       status TEXT NOT NULL DEFAULT 'active',
@@ -135,6 +136,7 @@ async function initSchema(db) {
       name TEXT NOT NULL,
       relay_url TEXT NOT NULL,
       encrypted_relay_secret TEXT,
+      is_default INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`,
@@ -232,11 +234,13 @@ async function initSchema(db) {
   await db.batch(statements.map((sql) => db.prepare(sql)));
 
   // Guarded additive column migrations for existing deployments
-  const [accCols, pageCols, eventCols, repostSetCols] = await db.batch([
+  const [accCols, pageCols, eventCols, repostSetCols, licCols, srvCols] = await db.batch([
     db.prepare(`PRAGMA table_info(accounts)`),
     db.prepare(`PRAGMA table_info(pages)`),
     db.prepare(`PRAGMA table_info(events)`),
     db.prepare(`PRAGMA table_info(repost_settings)`),
+    db.prepare(`PRAGMA table_info(licenses)`),
+    db.prepare(`PRAGMA table_info(upload_servers)`),
   ]);
 
   const alterStmts = [];
@@ -286,6 +290,12 @@ async function initSchema(db) {
   }
   if (!hasCol(repostSetCols, 'app_origin')) {
     alterStmts.push(`ALTER TABLE repost_settings ADD COLUMN app_origin TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!hasCol(licCols, 'encrypted_key')) {
+    alterStmts.push(`ALTER TABLE licenses ADD COLUMN encrypted_key TEXT`);
+  }
+  if (!hasCol(srvCols, 'is_default')) {
+    alterStmts.push(`ALTER TABLE upload_servers ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0`);
   }
 
   for (const sql of alterStmts) {

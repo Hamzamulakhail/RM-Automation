@@ -9,26 +9,25 @@ import {
   to24hHHMM,
 } from './js/api.js';
 import {
+  buildFlowModel,
   renderAccountsView,
-  renderAvatar,
+  renderAutomationFlowPanel,
   renderCommandPalette,
   renderConfirmModal,
-  renderDashboardPagesTable,
-  renderHeroToday,
+  renderDashboardPagesList,
+  renderDashboardStats,
   renderLicensesView,
   renderLogsView,
   renderPageDrawer,
   renderPagesDirectory,
   renderPickPagesModal,
   renderPostsView,
-  renderQuickActionsSheet,
   renderRepostQueueModal,
   renderRepostView,
+  renderRepostWizardModal,
   renderServersView,
   renderSettingsView,
   renderSkeletonGrid,
-  renderStatusBadge,
-  renderSummaryTiles,
 } from './js/components.js';
 import { closeAllCustomSelects, enhanceCustomSelects } from './js/dropdown.js';
 import { translate } from './js/i18n.js';
@@ -45,24 +44,47 @@ function resolveInitialAccent() {
   return ['aurora', 'violet', 'emerald', 'amber', 'rose'].includes(saved) ? saved : 'aurora';
 }
 
+function createEmptyRepostForm(firstPageId = '') {
+  return {
+    editingId: null,
+    name: '',
+    source_url: '',
+    page_id: firstPageId ? String(firstPageId) : '',
+    sort_order: 'viral',
+    max_duration_sec: 300,
+    caption_mode: 'clean_original',
+    custom_caption: '',
+    slots: ['09:00', '15:00', '21:00'],
+    newSlotHour: 9,
+    newSlotMinute: 0,
+    newSlotPeriod: 'AM',
+    jitter_minutes: 10,
+    daily_cap: 3,
+    status: 'active',
+    error: '',
+  };
+}
+
 const state = {
   lang: safeStorageGet('pp_lang') === 'en' ? 'en' : 'ps',
   theme: resolveInitialTheme(),
   accent: resolveInitialAccent(),
   density: safeStorageGet('pp_density') === 'compact' ? 'compact' : 'comfortable',
   sidebarCollapsed: safeStorageGet('pp_sidebar') === '1',
+  mobileSidebarOpen: false,
   authenticated: false,
   role: null,
   workspaceLabel: '',
   maxPages: null,
   checkingAuth: true,
   initialLoading: false,
-  tab: 'dashboard', // dashboard | posts | accounts | pages | servers | licenses | logs | settings
+  tab: 'dashboard', // dashboard | posts | accounts | pages | servers | repost | licenses | logs | settings
   dashboard: { globalPause: false, ownerGlobalPause: false, pages: [], accounts: [], uploadServers: [], sparklines: null, needsAttentionCount: 0 },
   posts: [],
   postFilters: { status: '', pageId: '' },
   accounts: [],
   licenses: [],
+  revealedLicenseIds: new Set(),
   createdLicenseKey: '',
   licenseKeyCopied: false,
   tokenMode: 'user',
@@ -73,13 +95,13 @@ const state = {
   pagesPageNum: 1,
   postsPageNum: 1,
   pagesSearch: '',
+  pagesStatusFilter: '',
   activeSlotPopover: null,
   driveInfo: null,
   driveFolders: null,
   drawer: null,
   modal: null,
   confirm: null,
-  quickSheetOpen: false,
   palette: { open: false, query: '' },
   busy: new Set(),
   toast: '',
@@ -96,6 +118,7 @@ const state = {
     relay_secret: '',
     has_secret: false,
     clear_secret: false,
+    is_default: false,
     error: '',
     testResult: null,
   },
@@ -123,31 +146,33 @@ const state = {
     testResult: null,
   },
   repostSources: [],
-  repostForm: {
-    editingId: null,
-    name: '',
-    source_url: '',
-    page_id: '',
-    sort_order: 'viral',
-    max_duration_sec: 300,
-    caption_mode: 'clean_original',
-    custom_caption: '',
-    slots: ['09:00', '15:00', '21:00'],
-    newSlotHour: 9,
-    newSlotMinute: 0,
-    newSlotPeriod: 'AM',
-    jitter_minutes: 10,
-    daily_cap: 3,
-    status: 'active',
-    error: '',
+  repostStatusFilter: '',
+  repostSearch: '',
+  repostForm: createEmptyRepostForm(),
+  repostWizard: {
+    open: false,
+    step: 1,
+    platform: 'youtube',
+    form: createEmptyRepostForm(),
   },
 };
 
 let toastTimer = null;
 let copiedTimer = null;
+let repostCloudRefreshTimer = null;
+let flowInterval = null;
+let flowTimers = [];
+let flowRaf = 0;
+let flowJobIdx = 0;
 
 function t(key, vars = null) {
   return translate(state.lang, key, vars);
+}
+
+function isEffectiveDark() {
+  if (state.theme === 'dark') return true;
+  if (state.theme === 'light') return false;
+  return Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
 }
 
 function applyPreferences() {
@@ -174,12 +199,6 @@ function applyPreferences() {
     : t('appName');
 }
 
-function isEffectiveDark() {
-  if (state.theme === 'dark') return true;
-  if (state.theme === 'light') return false;
-  return Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-}
-
 function withViewTransition(fn) {
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (!reduced && typeof document.startViewTransition === 'function') {
@@ -199,14 +218,220 @@ function showToast(msg) {
   }, 3400);
 }
 
+function detectPlatformFromUrl(url) {
+  const u = String(url || '').toLowerCase();
+  if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
+  if (u.includes('tiktok.com')) return 'tiktok';
+  if (u.includes('instagram.com') || u.includes('instagr.am')) return 'instagram';
+  if (u.includes('facebook.com') || u.includes('fb.watch') || u.includes('fb.com')) return 'facebook';
+  if (u.includes('x.com') || u.includes('twitter.com')) return 'x';
+  if (u.includes('vimeo.com')) return 'vimeo';
+  return '';
+}
+
+function stopFlowAnimation() {
+  if (flowInterval) {
+    clearInterval(flowInterval);
+    flowInterval = null;
+  }
+  while (flowTimers.length > 0) {
+    clearTimeout(flowTimers.pop());
+  }
+  if (flowRaf) {
+    cancelAnimationFrame(flowRaf);
+    flowRaf = 0;
+  }
+}
+
+function startFlowAnimation() {
+  stopFlowAnimation();
+  if (!state.authenticated || state.checkingAuth || state.initialLoading || state.tab !== 'dashboard') return;
+
+  const bdg = document.getElementById('fBdg');
+  const msg = document.getElementById('fMsg');
+  const bar = document.getElementById('fBar');
+  const pct = document.getElementById('fPct');
+  const eng = document.getElementById('eng');
+  const engSt = document.getElementById('engStatus');
+  if (!bdg || !msg || !bar || !pct || !eng) return;
+
+  if (state.dashboard.globalPause) {
+    bdg.className = 'bdg a';
+    bdg.textContent = t('ccPausedBadge');
+    msg.textContent = t('globalPauseActiveBanner');
+    bar.style.width = '0%';
+    pct.textContent = '0%';
+    if (engSt) engSt.textContent = t('ccPausedBadge');
+    return;
+  }
+
+  const pages = state.dashboard?.pages || [];
+  const { leftNodes, visiblePages } = buildFlowModel(pages, state.repostSources, state.lang);
+  if (leftNodes.length === 0 || visiblePages.length === 0) return;
+
+  const leftMap = new Map(leftNodes.map((n) => [n.key, n]));
+  const pageIdToKey = new Map(visiblePages.map((vp) => [String(vp.pageId), vp]));
+  const jobs = [];
+
+  for (const vp of visiblePages) {
+    const pObj = pages.find((x) => x.id === vp.pageId);
+    const activeSlot = (pObj?.today_slots || []).find((s) => s.status === 'posting' || s.status === 'pending' || s.status === 'posted');
+    if (activeSlot) {
+      jobs.push({
+        s: 'drive',
+        p: vp.key,
+        f: activeSlot.file_name || pObj?.media_folder_name || vp.name,
+        pageName: vp.name,
+        dup: false,
+      });
+    }
+  }
+
+  for (const src of state.repostSources || []) {
+    if (src.status === 'paused') continue;
+    const platKey =
+      src.platform === 'youtube' ? 'yt'
+        : src.platform === 'tiktok' ? 'tt'
+          : src.platform === 'instagram' ? 'ig'
+            : src.platform === 'facebook' ? 'fb'
+              : src.platform === 'x' ? 'x'
+                : src.platform === 'vimeo' ? 'vm'
+                  : 'link';
+    if (!leftMap.has(platKey)) continue;
+    const vp = pageIdToKey.get(String(src.page_id)) || visiblePages[0];
+    const nextItem = Array.isArray(src.preview_items) && src.preview_items[0];
+    jobs.push({
+      s: platKey,
+      p: vp.key,
+      f: nextItem?.title || src.name || leftMap.get(platKey).label,
+      pageName: vp.name,
+      dup: Number(src.queued_count || 0) === 0 && Number(src.posted_items_count || 0) > 0,
+    });
+  }
+
+  if (jobs.length === 0) {
+    leftNodes.forEach((ln, idx) => {
+      const vp = visiblePages[idx % visiblePages.length];
+      jobs.push({
+        s: ln.key,
+        p: vp.key,
+        f: ln.key === 'drive' ? (pages[0]?.media_folder_name || 'Drive Queue') : ln.label,
+        pageName: vp.name,
+        dup: false,
+      });
+    });
+  }
+
+  const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  const fire = (id, dur) => {
+    if (reduced) return;
+    const el = document.getElementById(id);
+    if (!el || typeof el.animate !== 'function') return;
+    el.animate([{ strokeDashoffset: 18 }, { strokeDashoffset: -118 }], {
+      duration: dur,
+      easing: 'cubic-bezier(.4,0,.2,1)',
+    });
+  };
+
+  const prog = (from, to, dur) => {
+    if (flowRaf) cancelAnimationFrame(flowRaf);
+    if (reduced) {
+      bar.style.width = `${to}%`;
+      pct.textContent = `${to}%`;
+      return;
+    }
+    const t0 = performance.now();
+    const tick = (now) => {
+      if (!document.getElementById('fBar')) return;
+      const k = Math.min(1, (now - t0) / dur);
+      const val = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+      bar.style.width = `${val}%`;
+      pct.textContent = `${val}%`;
+      if (k < 1) flowRaf = requestAnimationFrame(tick);
+    };
+    flowRaf = requestAnimationFrame(tick);
+  };
+
+  const runJob = () => {
+    if (!document.getElementById('fMsg')) {
+      stopFlowAnimation();
+      return;
+    }
+    const job = jobs[flowJobIdx % jobs.length];
+    flowJobIdx++;
+    const srcInfo = leftMap.get(job.s) || { label: 'Source' };
+
+    document.querySelectorAll('#flowStage .fn.hot').forEach((n) => n.classList.remove('hot'));
+    document.querySelectorAll('#flowStage .fp.live').forEach((n) => n.classList.remove('live'));
+
+    document.querySelector(`#flowStage [data-src="${job.s}"]`)?.classList.add('hot');
+    fire(`gl-${job.s}`, 880);
+    bdg.className = 'bdg p';
+    bdg.textContent = t('ccFlowDownloading');
+    msg.innerHTML = `<b>${esc(job.f)}</b> ← ${esc(srcInfo.label)}`;
+    if (engSt) engSt.textContent = t('ccFlowDownloading');
+    prog(0, 38, 760);
+
+    flowTimers.push(
+      setTimeout(() => {
+        if (!document.getElementById('fMsg')) return;
+        eng.classList.add('beat');
+        bdg.className = 'bdg b';
+        bdg.textContent = t('ccFlowProcessing');
+        if (engSt) engSt.textContent = t('ccFlowCheckingId');
+        prog(38, 66, 540);
+      }, 740)
+    );
+
+    flowTimers.push(
+      setTimeout(() => {
+        if (!document.getElementById('fMsg')) return;
+        eng.classList.remove('beat');
+        if (job.dup) {
+          bdg.className = 'bdg a';
+          bdg.textContent = t('ccFlowSkipped');
+          msg.innerHTML = `<b>${esc(job.f)}</b> · ${esc(t('ccIdMemoryProt'))}`;
+          if (engSt) engSt.textContent = t('ccEngineScanning');
+          prog(66, 100, 360);
+          return;
+        }
+        fire(`go-${job.p}`, 860);
+        document.querySelector(`#flowStage [data-fp="${job.p}"]`)?.classList.add('live');
+        bdg.className = 'bdg b';
+        bdg.textContent = t('ccFlowUploading');
+        msg.innerHTML = `<b>${esc(job.f)}</b> → ${esc(job.pageName)}`;
+        if (engSt) engSt.textContent = t('ccFlowUploading');
+        prog(66, 100, 920);
+      }, 1260)
+    );
+
+    if (!job.dup) {
+      flowTimers.push(
+        setTimeout(() => {
+          if (!document.getElementById('fMsg')) return;
+          bdg.className = 'bdg g';
+          bdg.textContent = t('ccFlowPublished');
+          if (engSt) engSt.textContent = t('ccEngineScanning');
+        }, 2180)
+      );
+    }
+  };
+
+  runJob();
+  flowInterval = setInterval(runJob, 3400);
+}
+
 const api = (path, options = {}) =>
   apiFetch(path, options, () => {
+    stopFlowAnimation();
     state.authenticated = false;
     state.role = null;
+    state.mobileSidebarOpen = false;
     state.drawer = null;
     state.modal = null;
     state.confirm = null;
-    state.quickSheetOpen = false;
+    state.repostWizard.open = false;
     state.palette.open = false;
     render();
   });
@@ -216,45 +441,8 @@ async function loadPosts() {
   state.posts = res.posts || [];
 }
 
-async function loadAllData() {
-  const requests = [api('/api/dashboard'), api('/api/accounts'), api('/api/drive/info')];
-  if (state.role === 'admin') {
-    requests.push(api('/api/licenses'));
-  }
-  const [dash, accs, driveInfo, lics] = await Promise.all(requests);
-  state.dashboard = dash;
-  state.accounts = accs.accounts || [];
-  state.driveInfo = driveInfo;
-  if (state.role === 'admin') {
-    state.licenses = lics?.licenses || [];
-  } else {
-    state.licenses = [];
-    if (state.tab === 'licenses') state.tab = 'dashboard';
-  }
-  if (state.tab === 'posts') {
-    await loadPosts();
-  } else if (state.tab === 'logs') {
-    await loadEvents();
-  } else if (state.tab === 'repost') {
-    await loadRepostSources();
-  }
-}
-
-let repostCloudRefreshTimer = null;
-
-function scheduleRepostCloudRefresh() {
-  if (repostCloudRefreshTimer) clearTimeout(repostCloudRefreshTimer);
-  repostCloudRefreshTimer = setTimeout(() => {
-    repostCloudRefreshTimer = null;
-    if (state.authenticated && state.tab === 'repost') {
-      loadRepostSources().then(() => render()).catch(() => {});
-    }
-  }, 25000);
-}
-
-async function loadRepostSources() {
-  const res = await api('/api/repost/sources');
-  state.repostEngine = res.engine || {
+function applyRepostEngineToState(engineData) {
+  state.repostEngine = engineData || {
     configured: false,
     runner_mode: 'github',
     engine_url: '',
@@ -264,7 +452,6 @@ async function loadRepostSources() {
     has_github_token: false,
     updated_at: null,
   };
-  state.repostSources = res.sources || [];
   if (state.repostEngine.runner_mode) {
     state.repostEngineForm.runner_mode = state.repostEngine.runner_mode;
   }
@@ -282,6 +469,12 @@ async function loadRepostSources() {
   }
 }
 
+async function loadRepostSources() {
+  const res = await api('/api/repost/sources');
+  applyRepostEngineToState(res.engine);
+  state.repostSources = res.sources || [];
+}
+
 async function loadEvents() {
   const params = new URLSearchParams();
   if (state.eventFilters.pageId) params.set('pageId', state.eventFilters.pageId);
@@ -289,6 +482,51 @@ async function loadEvents() {
   if (state.eventFilters.date) params.set('date', state.eventFilters.date);
   const res = await api(`/api/events?${params.toString()}`);
   state.events = res.events || [];
+}
+
+function scheduleRepostCloudRefresh() {
+  if (repostCloudRefreshTimer) clearTimeout(repostCloudRefreshTimer);
+  repostCloudRefreshTimer = setTimeout(() => {
+    repostCloudRefreshTimer = null;
+    if (state.authenticated && (state.tab === 'repost' || state.tab === 'dashboard')) {
+      loadRepostSources().then(() => render()).catch(() => {});
+    }
+  }, 25000);
+}
+
+async function loadAllData() {
+  const requests = [
+    api('/api/dashboard'),
+    api('/api/accounts'),
+    api('/api/drive/info'),
+    api('/api/repost/sources').catch(() => null),
+  ];
+  if (state.role === 'admin') {
+    requests.push(api('/api/licenses'));
+    requests.push(api('/api/repost/engine').catch(() => null));
+  }
+  const [dash, accs, driveInfo, repostRes, lics, engineRes] = await Promise.all(requests);
+  state.dashboard = dash;
+  state.accounts = accs.accounts || [];
+  state.driveInfo = driveInfo;
+  if (repostRes) {
+    applyRepostEngineToState(repostRes.engine);
+    state.repostSources = repostRes.sources || [];
+  }
+  if (state.role === 'admin') {
+    state.licenses = lics?.licenses || [];
+    if (engineRes) {
+      applyRepostEngineToState(engineRes);
+    }
+  } else {
+    state.licenses = [];
+    if (state.tab === 'licenses' || state.tab === 'servers') state.tab = 'dashboard';
+  }
+  if (state.tab === 'posts') {
+    await loadPosts();
+  } else if (state.tab === 'logs') {
+    await loadEvents();
+  }
 }
 
 async function openPickPagesModal(accountId) {
@@ -312,6 +550,7 @@ async function openPickPagesModal(accountId) {
 
 async function openDrawer(pageId, tab = 'schedule') {
   state.palette.open = false;
+  state.mobileSidebarOpen = false;
   state.drawer = {
     pageId,
     tab,
@@ -468,6 +707,8 @@ function syncServerFormInputs() {
   state.serverForm.name = nameEl.value;
   state.serverForm.relay_url = document.getElementById('serverUrlInput')?.value ?? state.serverForm.relay_url;
   state.serverForm.relay_secret = document.getElementById('serverSecretInput')?.value ?? state.serverForm.relay_secret;
+  const defCb = document.getElementById('serverIsDefaultCb');
+  if (defCb) state.serverForm.is_default = Boolean(defCb.checked);
   const clearCb = document.getElementById('serverClearSecretCb');
   if (clearCb) state.serverForm.clear_secret = Boolean(clearCb.checked);
 }
@@ -480,6 +721,7 @@ function resetServerForm() {
     relay_secret: '',
     has_secret: false,
     clear_secret: false,
+    is_default: false,
     error: '',
     testResult: null,
   };
@@ -503,50 +745,76 @@ function syncRepostEngineFormInputs() {
   }
 }
 
-function syncRepostFormInputs() {
+function syncRepostWizardInputs() {
+  const rf = state.repostWizard.form;
   const urlEl = document.getElementById('repostUrlInput');
-  if (!urlEl) return;
-  state.repostForm.source_url = urlEl.value;
-  state.repostForm.name = document.getElementById('repostNameInput')?.value ?? state.repostForm.name;
-  state.repostForm.page_id = document.getElementById('repostPageSelect')?.value ?? state.repostForm.page_id;
-  state.repostForm.sort_order = document.getElementById('repostSortSelect')?.value ?? state.repostForm.sort_order;
-  state.repostForm.max_duration_sec = Number(
-    document.getElementById('repostDurationSelect')?.value ?? state.repostForm.max_duration_sec ?? 300
-  );
-  state.repostForm.caption_mode =
-    document.getElementById('repostCaptionModeSelect')?.value ?? state.repostForm.caption_mode;
-  state.repostForm.status = document.getElementById('repostStatusSelect')?.value ?? state.repostForm.status;
+  if (urlEl) rf.source_url = urlEl.value;
+  const nameEl = document.getElementById('repostNameInput');
+  if (nameEl) rf.name = nameEl.value;
+  const sortEl = document.getElementById('repostSortSelect');
+  if (sortEl) rf.sort_order = sortEl.value || rf.sort_order;
+  const durEl = document.getElementById('repostDurationSelect');
+  if (durEl) rf.max_duration_sec = Number(durEl.value || rf.max_duration_sec || 300);
+  const capModeEl = document.getElementById('repostCaptionModeSelect');
+  if (capModeEl) rf.caption_mode = capModeEl.value || rf.caption_mode;
   const customCapEl = document.getElementById('repostCustomCaptionInput');
-  if (customCapEl) state.repostForm.custom_caption = customCapEl.value;
+  if (customCapEl) rf.custom_caption = customCapEl.value;
   const jitterEl = document.getElementById('repostJitterInput');
-  if (jitterEl) state.repostForm.jitter_minutes = Number(jitterEl.value ?? 10);
+  if (jitterEl) rf.jitter_minutes = Number(jitterEl.value ?? rf.jitter_minutes ?? 10);
   const capEl = document.getElementById('repostCapInput');
-  if (capEl) state.repostForm.daily_cap = Number(capEl.value ?? 3);
+  if (capEl) rf.daily_cap = Number(capEl.value ?? rf.daily_cap ?? 3);
   const hrEl = document.getElementById('repostSlotHour');
-  if (hrEl) state.repostForm.newSlotHour = Number(hrEl.value);
+  if (hrEl) rf.newSlotHour = Number(hrEl.value);
   const minEl = document.getElementById('repostSlotMinute');
-  if (minEl) state.repostForm.newSlotMinute = Number(minEl.value);
+  if (minEl) rf.newSlotMinute = Number(minEl.value);
+  const statusEl = document.getElementById('repostStatusSelect');
+  if (statusEl) rf.status = statusEl.value === 'paused' ? 'paused' : 'active';
 }
 
-function resetRepostForm() {
+function resetRepostWizard(editingSource = null) {
   const firstPageId = state.dashboard?.pages?.[0]?.id ? String(state.dashboard.pages[0].id) : '';
-  state.repostForm = {
-    editingId: null,
-    name: '',
-    source_url: '',
-    page_id: firstPageId,
-    sort_order: 'viral',
-    max_duration_sec: 300,
-    caption_mode: 'clean_original',
-    custom_caption: '',
-    slots: ['09:00', '15:00', '21:00'],
-    newSlotHour: 9,
-    newSlotMinute: 0,
-    newSlotPeriod: 'AM',
-    jitter_minutes: 10,
-    daily_cap: 3,
-    status: 'active',
-    error: '',
+  if (!editingSource) {
+    state.repostWizard = {
+      open: false,
+      step: 1,
+      platform: 'youtube',
+      form: createEmptyRepostForm(firstPageId),
+    };
+    return;
+  }
+  let parsedSlots = ['09:00', '15:00', '21:00'];
+  if (Array.isArray(editingSource.slots)) {
+    parsedSlots = editingSource.slots;
+  } else {
+    try {
+      parsedSlots = JSON.parse(editingSource.slots || '[]');
+    } catch {
+      parsedSlots = ['09:00', '15:00', '21:00'];
+    }
+  }
+  const detected = editingSource.platform || detectPlatformFromUrl(editingSource.source_url) || 'youtube';
+  state.repostWizard = {
+    open: true,
+    step: 1,
+    platform: ['youtube', 'tiktok', 'instagram', 'facebook', 'x', 'vimeo'].includes(detected) ? detected : 'other',
+    form: {
+      editingId: editingSource.id,
+      name: editingSource.name || '',
+      source_url: editingSource.source_url || '',
+      page_id: String(editingSource.page_id || firstPageId || ''),
+      sort_order: editingSource.sort_order || 'viral',
+      max_duration_sec: Number(editingSource.max_duration_sec || 300),
+      caption_mode: editingSource.caption_mode || 'clean_original',
+      custom_caption: editingSource.custom_caption || '',
+      slots: Array.isArray(parsedSlots) && parsedSlots.length > 0 ? parsedSlots : ['09:00', '15:00', '21:00'],
+      newSlotHour: 9,
+      newSlotMinute: 0,
+      newSlotPeriod: 'AM',
+      jitter_minutes: Number(editingSource.jitter_minutes ?? 10),
+      daily_cap: Number(editingSource.daily_cap ?? 3),
+      status: editingSource.status === 'paused' ? 'paused' : 'active',
+      error: '',
+    },
   };
 }
 
@@ -603,28 +871,21 @@ function isValidIanaTimezone(tz) {
 function renderLogin() {
   return `
     <main class="login-wrap">
-      <div class="login-backdrop" aria-hidden="true">
-        <div class="login-grid-bg"></div>
-        <div class="login-aurora-orb login-orb-1"></div>
-        <div class="login-aurora-orb login-orb-2"></div>
-        <div class="login-aurora-orb login-orb-3"></div>
-      </div>
-
       <div class="login-top-controls">
-        <button type="button" class="btn btn-sm btn-icon glass-pill-btn" id="themeToggleBtn" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
+        <button type="button" class="ico-btn" id="themeToggleBtn" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
           ${isEffectiveDark() ? icons.sun() : icons.moon()}
         </button>
-        <button type="button" class="btn btn-sm glass-pill-btn" id="langToggleBtn">
+        <button type="button" class="btn sm" id="langToggleBtn">
           ${icons.globe()}<span>${esc(t('langToggle'))}</span>
         </button>
       </div>
 
       <div class="login-card stack">
         <div class="login-brand-row">
-          <div class="brand-mark login-brand-mark"><img src="/assets/logo.png" alt="RM Automation" class="brand-logo-img" /></div>
-          <div>
-            <div class="brand-title">${esc(t('appName'))}</div>
-            <div class="muted small-text">${esc(t('appSubtitle'))}</div>
+          <div class="logo"><img src="/assets/logo.png" alt="RM Automation" /></div>
+          <div class="brand-copy">
+            <b>${esc(t('appName'))}</b>
+            <small>${esc(t('appSubtitle'))}</small>
           </div>
         </div>
 
@@ -632,13 +893,13 @@ function renderLogin() {
 
         <div>
           <h1 class="login-heading">${esc(t('loginTitle'))}</h1>
-          <p class="muted small-text" style="margin:4px 0 0">${esc(t('loginHint'))}</p>
+          <p class="muted small-text" style="margin-top:4px">${esc(t('loginHint'))}</p>
         </div>
 
         ${state.loginError ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(state.loginError)}</span></div>` : ''}
 
         <form id="loginForm" class="stack" novalidate>
-          <div class="field">
+          <div class="field-wrap">
             <label for="loginPassword">${esc(t('passwordLabel'))}</label>
             <div class="key-input-wrap">
               <span class="key-input-icon">${icons.key()}</span>
@@ -660,7 +921,7 @@ function renderLogin() {
               </button>
             </div>
           </div>
-          <button type="submit" class="btn btn-primary login-submit-btn" ${state.busy.has('login') ? 'disabled' : ''}>
+          <button type="submit" class="btn acc" style="width:100%;height:42px" ${state.busy.has('login') ? 'disabled' : ''}>
             ${state.busy.has('login') ? icons.spinner() : icons.zap()}
             <span>${esc(t('loginBtn'))}</span>
           </button>
@@ -704,7 +965,8 @@ function getFilteredPages() {
 }
 
 function renderDashboard() {
-  const { globalPause, ownerGlobalPause, pages, accounts, sparklines } = state.dashboard;
+  const { globalPause, ownerGlobalPause, pages, accounts } = state.dashboard;
+  const isAdmin = state.role === 'admin';
   const attentionPages = pages.filter(
     (p) => p.status === 'needs_attention' || p.account_status === 'needs_attention'
   );
@@ -713,44 +975,51 @@ function renderDashboard() {
   const totalPages = Math.max(1, Math.ceil(filteredPages.length / pageSize));
   const curPage = Math.max(1, Math.min(state.dashPageNum || 1, totalPages));
   const pageSlice = filteredPages.slice((curPage - 1) * pageSize, curPage * pageSize);
+  const syncingAll = state.busy.has('sync-all-posts');
 
   return `
-    <div class="stack">
-      ${
-        ownerGlobalPause
-          ? `<div class="inline-alert inline-alert-warn">${icons.alertTriangle()}<strong>${esc(t('ownerPauseNoticeBanner'))}</strong></div>`
-          : ''
-      }
-      ${
-        globalPause
-          ? `<div class="inline-alert inline-alert-danger">${icons.pause()}<strong>${esc(t('globalPauseActiveBanner'))}</strong></div>`
-          : ''
-      }
+    <div class="stack view-enter">
+      <div class="vh">
+        <div>
+          <h1>${esc(t('ccOverviewTitle'))}</h1>
+          <p>${esc(t('ccOverviewSub'))}</p>
+        </div>
+        <div class="vh-r">
+          <span class="bdg ${globalPause ? 'r' : 'g'}">${esc(globalPause ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
+          <button type="button" id="syncAllPostsBtn" class="btn acc" ${syncingAll ? 'disabled' : ''}>
+            ${syncingAll ? icons.spinner() : icons.refresh()}
+            <span>${esc(t('syncAllDriveBtn'))}</span>
+          </button>
+        </div>
+      </div>
 
-      ${renderHeroToday(pages, globalPause, state.lang, state.busy)}
-      ${renderSummaryTiles(pages, sparklines, state.lang)}
+      ${ownerGlobalPause ? `<div class="inline-alert inline-alert-warn">${icons.alertTriangle()}<strong>${esc(t('ownerPauseNoticeBanner'))}</strong></div>` : ''}
+      ${globalPause ? `<div class="inline-alert inline-alert-danger">${icons.pause()}<strong>${esc(t('globalPauseActiveBanner'))}</strong></div>` : ''}
+
+      ${renderDashboardStats(pages, state.lang)}
+      ${renderAutomationFlowPanel(pages, state.repostSources, globalPause, state.lang)}
 
       ${
         attentionPages.length > 0
-          ? `<section class="attention-panel stack-sm" aria-label="${esc(t('needsAttentionTitle'))}">
-              <div class="row">
-                <div class="row-start">
+          ? `<section class="panel" aria-label="${esc(t('needsAttentionTitle'))}">
+              <div class="ph">
+                <div class="row-start" style="color:var(--rd)">
                   ${icons.alertTriangle()}
-                  <strong>${esc(t('needsAttentionTitle'))} (${attentionPages.length})</strong>
+                  <h2>${esc(t('needsAttentionTitle'))} (${attentionPages.length})</h2>
                 </div>
-                <span class="muted small-text">${esc(t('needsAttentionDesc'))}</span>
+                <span class="ml small-text muted">${esc(t('needsAttentionDesc'))}</span>
               </div>
-              <div class="flat-list">
+              <div class="flat-list" style="border:0;border-radius:0">
                 ${attentionPages
                   .slice(0, 5)
                   .map(
                     (p) => `
                   <div class="flat-row">
                     <div class="min-w-0">
-                      <strong>${esc(p.name)}</strong>
+                      <strong style="font-size:12.5px">${esc(p.name)}</strong>
                       <div class="small-text muted">${esc(p.last_error || p.account_status)}</div>
                     </div>
-                    <button class="btn btn-sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="history">${esc(t('detailsBtn'))}</button>
+                    <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="history">${esc(t('detailsBtn'))}</button>
                   </div>`
                   )
                   .join('')}
@@ -761,40 +1030,38 @@ function renderDashboard() {
 
       ${
         pages.length === 0
-          ? `<div class="card empty-state">
+          ? `<div class="panel empty-state">
               ${illustrations.noPages()}
               <h3>${esc(t('noPagesYet'))}</h3>
-              <p class="muted" style="max-width:440px;margin:0">${esc(t('noPagesHint'))}</p>
-              <button class="btn btn-primary" id="emptyGoAccountsBtn">${icons.accounts()}<span>${esc(t('goToAccountsCta'))}</span></button>
+              <p class="muted" style="max-width:440px">${esc(t('noPagesHint'))}</p>
+              <button type="button" class="btn acc" id="emptyGoAccountsBtn">${icons.accounts()}<span>${esc(t('goToAccountsCta'))}</span></button>
             </div>`
           : `
-        <div class="card filter-toolbar">
-          <div class="filter-controls-row">
-            <div class="search-wrap">
-              ${icons.search()}
-              <input id="dashSearchInput" class="input" type="search" placeholder="${esc(t('searchPagesPlaceholder'))}" value="${esc(state.dashFilters.search)}" />
-            </div>
-            <select id="dashFilterAccount" class="select" data-search="1" aria-label="${esc(t('accountLabel'))}">
-              <option value="" data-icon="accounts">${esc(t('filterAllAccounts'))}</option>
-              ${accounts.map((a) => `<option value="${a.id}" data-icon="accounts" ${state.dashFilters.accountId === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
-            </select>
-            <select id="dashSortSelect" class="select" aria-label="${esc(t('sortLabel'))}">
-              <option value="next" data-icon="clock" ${state.dashFilters.sort === 'next' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortNext'))}</option>
-              <option value="name" data-icon="pages" ${state.dashFilters.sort === 'name' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortName'))}</option>
-              <option value="status" data-icon="zap" ${state.dashFilters.sort === 'status' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortStatus'))}</option>
-              <option value="posted" data-icon="flame" ${state.dashFilters.sort === 'posted' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortPosted'))}</option>
-            </select>
+        <div class="tb">
+          <div class="srch">
+            ${icons.search()}
+            <input id="dashSearchInput" type="search" placeholder="${esc(t('searchPagesPlaceholder'))}" value="${esc(state.dashFilters.search)}" />
           </div>
-          <div class="chip-row" role="group" aria-label="${esc(t('pageStatusLabel'))}">
+          <select id="dashFilterAccount" class="select posts-page-filter" data-search="1" aria-label="${esc(t('accountLabel'))}">
+            <option value="" data-icon="accounts">${esc(t('filterAllAccounts'))}</option>
+            ${accounts.map((a) => `<option value="${a.id}" data-icon="accounts" ${state.dashFilters.accountId === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
+          </select>
+          <select id="dashSortSelect" class="select posts-page-filter" aria-label="${esc(t('sortLabel'))}">
+            <option value="next" data-icon="clock" ${state.dashFilters.sort === 'next' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortNext'))}</option>
+            <option value="name" data-icon="pages" ${state.dashFilters.sort === 'name' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortName'))}</option>
+            <option value="status" data-icon="zap" ${state.dashFilters.sort === 'status' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortStatus'))}</option>
+            <option value="posted" data-icon="flame" ${state.dashFilters.sort === 'posted' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortPosted'))}</option>
+          </select>
+          <div class="tabs" role="group" aria-label="${esc(t('pageStatusLabel'))}">
             ${[
-              { v: '', lbl: t('filterAllStatuses') },
+              { v: '', lbl: t('ccTabAll') },
               { v: 'active', lbl: t('status_active') },
               { v: 'paused', lbl: t('status_paused') },
-              { v: 'needs_attention', lbl: t('status_needs_attention') },
+              { v: 'needs_attention', lbl: t('ccTabAttention') },
             ]
               .map(
                 (chip) => `
-              <button type="button" class="filter-chip ${state.dashFilters.status === chip.v ? 'active' : ''}" data-action="set-status-chip" data-val="${chip.v}">
+              <button type="button" class="tab ${state.dashFilters.status === chip.v ? 'on' : ''}" data-action="set-status-chip" data-val="${chip.v}">
                 ${esc(chip.lbl)}
               </button>`
               )
@@ -804,12 +1071,12 @@ function renderDashboard() {
 
         ${
           filteredPages.length === 0
-            ? `<div class="card empty-state">
+            ? `<div class="panel empty-state">
                 ${illustrations.noSearch()}
                 <p class="muted">${esc(t('noFilterMatches'))}</p>
-                <button class="btn btn-sm" id="clearDashFiltersBtn">${esc(t('clearFiltersBtn'))}</button>
+                <button type="button" class="btn sm" id="clearDashFiltersBtn">${esc(t('clearFiltersBtn'))}</button>
               </div>`
-            : renderDashboardPagesTable(pageSlice, filteredPages.length, curPage, pageSize, state.lang, state.busy)
+            : renderDashboardPagesList(pageSlice, filteredPages.length, curPage, pageSize, state.lang, state.busy, isAdmin)
         }
       `
       }
@@ -818,81 +1085,83 @@ function renderDashboard() {
 }
 
 function renderPagesTab() {
-  const { pages } = state.dashboard;
+  const { pages, accounts } = state.dashboard;
   const q = (state.pagesSearch || '').trim().toLowerCase();
-  const filtered = q
-    ? pages.filter((p) => p.name.toLowerCase().includes(q) || String(p.fb_page_id).includes(q))
-    : pages;
+  const f = state.pagesStatusFilter || '';
+
+  const filtered = pages.filter((p) => {
+    if (f === 'active' && p.status !== 'active') return false;
+    if (f === 'paused' && p.status !== 'paused') return false;
+    if (f === 'attention' && p.status !== 'needs_attention' && p.account_status !== 'needs_attention') return false;
+    if (q) {
+      const hay = `${p.name || ''} ${p.fb_page_id || ''} ${p.account_name || ''} ${p.media_folder_name || ''} ${p.captions_folder_name || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
   const pageSize = 20;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const curPage = Math.max(1, Math.min(state.pagesPageNum || 1, totalPages));
   const slice = filtered.slice((curPage - 1) * pageSize, curPage * pageSize);
 
-  return `
-    <div class="stack">
-      <div class="card row">
-        <div class="row-start" style="flex:1;min-width:220px">
-          <h2 class="section-title">${esc(t('navPages'))} <span class="muted tabular">(${pages.length})</span></h2>
-          ${
-            pages.length > 0
-              ? `<div class="search-wrap" style="max-width:280px;flex:1">
-                  ${icons.search()}
-                  <input id="pagesSearchInput" class="input" type="search" placeholder="${esc(t('searchPagesPlaceholder'))}" value="${esc(state.pagesSearch)}" />
-                </div>`
-              : ''
-          }
-        </div>
-        <div class="row-start">
-          <button class="btn btn-sm" id="pagesGoServersBtn">${icons.server()}<span>${esc(t('navServers'))}</span></button>
-          <button class="btn btn-sm btn-primary" id="pagesGoAccountsBtn">${icons.plus()}<span>${esc(t('addPageAction'))}</span></button>
-        </div>
-      </div>
-      ${
-        pages.length === 0
-          ? `<div class="card empty-state">
-              ${illustrations.noPages()}
-              <h3>${esc(t('noPagesYet'))}</h3>
-              <p class="muted">${esc(t('noPagesHint'))}</p>
-              <button class="btn btn-primary" id="emptyGoAccountsBtn">${esc(t('goToAccountsCta'))}</button>
-            </div>`
-          : filtered.length === 0
-            ? `<div class="card empty-state">
-                ${illustrations.noSearch()}
-                <p class="muted">${esc(t('noFilterMatches'))}</p>
-              </div>`
-            : renderPagesDirectory(slice, filtered.length, curPage, pageSize, state.lang)
-      }
-    </div>
-  `;
+  return renderPagesDirectory(
+    pages,
+    filtered,
+    slice,
+    curPage,
+    pageSize,
+    f,
+    state.pagesSearch,
+    accounts,
+    state.lang,
+    state.role === 'admin'
+  );
 }
 
 function render() {
+  stopFlowAnimation();
   applyPreferences();
   closeAllCustomSelects();
   const root = document.getElementById('app');
 
   if (state.checkingAuth) {
-    root.innerHTML = `<main class="content-area">${renderSkeletonGrid(2)}</main>`;
+    document.body.classList.remove('sb-open');
+    document.body.style.overflow = '';
+    root.innerHTML = `<main class="content">${renderSkeletonGrid(4)}</main>`;
     return;
   }
 
   if (!state.authenticated) {
+    document.body.classList.remove('sb-open');
+    document.body.style.overflow = '';
     root.innerHTML = renderLogin();
     bindEvents();
     return;
   }
 
   const isAdmin = state.role === 'admin';
-  const navItems = [
-    { id: 'dashboard', label: t('navDashboard'), icon: icons.dashboard() },
-    { id: 'posts', label: t('navPosts'), icon: icons.posts() },
-    { id: 'accounts', label: t('navAccounts'), icon: icons.accounts() },
-    { id: 'pages', label: t('navPages'), icon: icons.pages() },
-    { id: 'servers', label: t('navServers'), icon: icons.server() },
-    { id: 'repost', label: t('navRepost'), icon: icons.repeat() },
-    ...(isAdmin ? [{ id: 'licenses', label: t('navLicenses'), icon: icons.key() }] : []),
-    { id: 'logs', label: t('navLogs'), icon: icons.logs() },
+  if (!isAdmin && (state.tab === 'servers' || state.tab === 'licenses')) {
+    state.tab = 'dashboard';
+  }
+
+  document.body.classList.toggle('sb-open', Boolean(state.mobileSidebarOpen));
+  document.body.style.overflow = state.repostWizard.open ? 'hidden' : '';
+
+  const workspaceNav = [
+    { id: 'dashboard', label: t('navDashboard'), icon: icons.dashboard(), cls: '' },
+    { id: 'posts', label: t('navPosts'), icon: icons.posts(), cls: '' },
+    { id: 'pages', label: t('navPages'), icon: icons.pages(), cls: 'nb-pages' },
+    { id: 'accounts', label: t('navAccounts'), icon: icons.drive(), cls: 'nb-drive' },
+    { id: 'repost', label: t('navRepost'), icon: icons.repeat(), cls: 'nb-repost' },
   ];
+  const systemNav = [
+    ...(isAdmin ? [{ id: 'servers', label: t('navServers'), icon: icons.server(), cls: 'nb-servers' }] : []),
+    ...(isAdmin ? [{ id: 'licenses', label: t('navLicenses'), icon: icons.key(), cls: '' }] : []),
+    { id: 'logs', label: t('navLogs'), icon: icons.logs(), cls: '' },
+    { id: 'settings', label: t('navSettings'), icon: icons.settings(), cls: '' },
+  ];
+  const allNav = [...workspaceNav, ...systemNav];
 
   let mainContent = '';
   if (state.initialLoading) {
@@ -905,7 +1174,7 @@ function render() {
     mainContent = renderAccountsView(state, state.lang, state.busy);
   } else if (state.tab === 'pages') {
     mainContent = renderPagesTab();
-  } else if (state.tab === 'servers') {
+  } else if (state.tab === 'servers' && isAdmin) {
     mainContent = renderServersView(state, state.lang, state.busy);
   } else if (state.tab === 'repost') {
     mainContent = renderRepostView(state, state.lang, state.busy);
@@ -918,146 +1187,153 @@ function render() {
   }
 
   const globalPaused = state.dashboard.globalPause;
-  const activeHeading =
-    state.tab === 'settings'
-      ? t('navSettings')
-      : navItems.find((n) => n.id === state.tab)?.label || t('appName');
-  const workspaceBadgeText = isAdmin
+  const pendingSlotsCount = (state.dashboard?.pages || []).reduce(
+    (sum, p) => sum + (p.today_slots || []).filter((s) => s.status === 'pending' || s.status === 'posting').length,
+    0
+  );
+  const activeHeading = allNav.find((n) => n.id === state.tab)?.label || t('appName');
+  const workspaceSubText = isAdmin
     ? t('workspaceAdmin')
     : `${state.workspaceLabel || t('workspaceLicense')}${state.maxPages ? ` · ${t('workspaceMaxPages', { max: state.maxPages })}` : ''}`;
 
+  const renderNavBtn = (n) => {
+    let trailing = '';
+    if (n.id === 'posts' && pendingSlotsCount > 0) {
+      trailing = `<em>${pendingSlotsCount}</em>`;
+    } else if (n.id === 'pages') {
+      trailing = `<i class="ldot ${globalPaused ? 'paused' : ''}"></i>`;
+    } else if (n.id === 'repost') {
+      trailing = `<em id="rpNavCount">${state.repostSources.length}</em>`;
+    }
+    return `
+      <button type="button" class="nb ${n.cls} ${state.tab === n.id ? 'on' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}" title="${esc(n.label)}">
+        ${n.icon}<span>${esc(n.label)}</span>${trailing}
+      </button>`;
+  };
+
   root.innerHTML = `
-    <div class="app-shell">
-      <aside class="sidebar ${state.sidebarCollapsed ? 'collapsed' : ''}" aria-label="Main navigation">
-        <div class="sidebar-head">
-          <div class="brand">
-            <div class="brand-mark"><img src="/assets/logo.png" alt="RM Automation" class="brand-logo-img" /></div>
-            <div class="brand-text">
-              <div class="brand-title">${esc(t('appName'))}</div>
-            </div>
+    <div class="app ${state.sidebarCollapsed ? 'is-collapsed' : ''}">
+      <aside class="sb" aria-label="Main navigation">
+        <div class="brand">
+          <div class="logo"><img src="/assets/logo.png" alt="RM Automation" /></div>
+          <div class="brand-copy">
+            <b>${esc(t('appName'))}</b>
+            <small>${esc(t('brandSubControl'))}</small>
           </div>
-          <button type="button" class="btn btn-icon btn-ghost" id="sidebarCollapseBtn" aria-label="${esc(state.sidebarCollapsed ? t('expandSidebar') : t('collapseSidebar'))}" title="${esc(state.sidebarCollapsed ? t('expandSidebar') : t('collapseSidebar'))}">
+          <button type="button" class="ico-btn sb-collapse-btn" id="sidebarCollapseBtn" aria-label="${esc(state.sidebarCollapsed ? t('expandSidebar') : t('collapseSidebar'))}" title="${esc(state.sidebarCollapsed ? t('expandSidebar') : t('collapseSidebar'))}">
             ${icons.panelToggle()}
           </button>
         </div>
 
-        <nav class="sidebar-nav">
-          ${navItems
-            .map(
-              (n) => `
-            <button class="nav-item ${state.tab === n.id ? 'active' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}" title="${esc(n.label)}">
-              ${n.icon}<span class="sidebar-label">${esc(n.label)}</span>
-            </button>`
-            )
-            .join('')}
+        <nav class="nav">
+          <div class="nav-sec">${esc(t('navSecWorkspace'))}</div>
+          ${workspaceNav.map(renderNavBtn).join('')}
+          <div class="nav-sec">${esc(t('navSecSystem'))}</div>
+          ${systemNav.map(renderNavBtn).join('')}
+          <button type="button" class="nb mob-menu" id="sbLangBtn">
+            ${icons.globe()}<span>${esc(t('langToggle'))}</span>
+          </button>
         </nav>
 
-        <div class="sidebar-footer">
-          <div class="sidebar-workspace-meta">${esc(workspaceBadgeText)}</div>
-          <button class="nav-item ${state.tab === 'settings' ? 'active' : ''}" data-tab="settings" aria-current="${state.tab === 'settings' ? 'page' : 'false'}" title="${esc(t('navSettings'))}">
-            ${icons.settings()}<span class="sidebar-label">${esc(t('navSettings'))}</span>
+        <div class="nb-user">
+          <div class="av">${isAdmin ? 'AD' : 'RM'}</div>
+          <div class="nb-user-copy min-w-0" style="flex:1">
+            <b>${esc(state.workspaceLabel || t(isAdmin ? 'workspaceAdmin' : 'workspaceLicense'))}</b>
+            <span>${esc(workspaceSubText)}</span>
+          </div>
+          <button type="button" class="ico-btn" id="sidebarLogoutBtn" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}" style="width:30px;height:30px">
+            ${icons.logout()}
           </button>
         </div>
       </aside>
+      <div class="sb-overlay" id="sbOverlay"></div>
 
-      <div class="app-main">
-        <header class="topbar">
-          <div class="topbar-inner">
-            <div class="topbar-left">
-              <div class="brand topbar-brand-mobile">
-                <div class="brand-mark"><img src="/assets/logo.png" alt="RM Automation" class="brand-logo-img" /></div>
-                <div class="brand-mobile-stack">
-                  <div class="brand-title">${esc(t('appName'))}</div>
-                  <div class="brand-subtitle">${esc(activeHeading)}</div>
-                </div>
-              </div>
-              <div class="topbar-title-desktop">
-                <h1 class="page-heading">${esc(activeHeading)}</h1>
-              </div>
-            </div>
-
-            <div class="topbar-actions">
-              <button type="button" id="cmdPaletteBtn" class="cmd-trigger" aria-label="${esc(t('cmdButtonLabel'))}">
-                ${icons.search()}
-                <span>${esc(t('cmdButtonLabel'))}</span>
-                <span class="kbd ltr">⌘K</span>
-              </button>
-              <button type="button" id="mobileSearchBtn" class="btn btn-sm btn-ghost btn-icon mobile-only-btn" aria-label="${esc(t('cmdButtonLabel'))}">
-                ${icons.search()}
-              </button>
-              <button
-                id="globalPauseBtn"
-                class="btn btn-sm ${globalPaused ? 'btn-danger' : 'btn-kill-idle topbar-desktop-only'}"
-                aria-pressed="${globalPaused ? 'true' : 'false'}"
-                aria-label="${esc(globalPaused ? t('resumeAllBtn') : t('pauseAllBtn'))}"
-              >
-                ${globalPaused ? icons.play() : icons.pause()}
-                <span class="hide-sm">${esc(globalPaused ? t('resumeAllBtn') : t('pauseAllBtn'))}</span>
-              </button>
-              <button id="refreshBtn" class="btn btn-sm btn-ghost btn-icon topbar-desktop-only" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
-                ${state.busy.has('refresh') ? icons.spinner() : icons.refresh()}
-              </button>
-              <button id="themeToggleBtn" class="btn btn-sm btn-ghost btn-icon topbar-desktop-only" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
-                ${isEffectiveDark() ? icons.sun() : icons.moon()}
-              </button>
-              <button id="langToggleBtn" class="btn btn-sm btn-ghost topbar-desktop-only">
-                ${icons.globe()}<span>${esc(t('langToggle'))}</span>
-              </button>
-              <button id="logoutBtn" class="btn btn-sm btn-ghost btn-icon topbar-desktop-only" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
-                ${icons.logout()}
-              </button>
-            </div>
+      <div class="main">
+        <header class="top">
+          <button type="button" class="ico-btn mob-menu" id="menuBtn" aria-label="Menu">
+            ${icons.menu()}
+          </button>
+          <div class="top-head-text min-w-0">
+            <div class="top-title" id="topTitle">${esc(activeHeading)}</div>
+            <div class="top-sub" id="topSub">${esc(workspaceSubText)}</div>
           </div>
+          <div class="sp"></div>
+          <button type="button" id="cmdPaletteBtn" class="cmd-trigger" aria-label="${esc(t('cmdButtonLabel'))}">
+            ${icons.search()}
+            <span>${esc(t('cmdButtonLabel'))}</span>
+            <span class="kbd ltr">⌘K</span>
+          </button>
+          <button
+            type="button"
+            id="globalPauseBtn"
+            class="top-live ${globalPaused ? 'is-paused' : ''}"
+            aria-pressed="${globalPaused ? 'true' : 'false'}"
+            title="${esc(globalPaused ? t('resumeAllBtn') : t('pauseAllBtn'))}"
+          >
+            <i></i>
+            <span>${esc(globalPaused ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
+          </button>
+          <button type="button" id="refreshBtn" class="ico-btn topbar-desktop-only" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
+            ${state.busy.has('refresh') ? icons.spinner() : icons.refresh()}
+          </button>
+          <button type="button" id="themeToggleBtn" class="ico-btn" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
+            ${isEffectiveDark() ? icons.sun() : icons.moon()}
+          </button>
+          <button type="button" id="langToggleBtn" class="btn sm topbar-desktop-only">
+            ${icons.globe()}<span>${esc(t('langToggle'))}</span>
+          </button>
+          <button type="button" id="logoutBtn" class="ico-btn topbar-desktop-only" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
+            ${icons.logout()}
+          </button>
         </header>
 
-        <main class="content-area">${mainContent}</main>
+        <main class="content">${mainContent}</main>
       </div>
 
-      <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
-        <button class="bottom-nav-item ${state.tab === 'dashboard' && !state.quickSheetOpen ? 'active' : ''}" data-tab="dashboard">
-          <span class="bottom-nav-pill">${icons.dashboard()}</span>
-          <span>${esc(t('navDashboard'))}</span>
+      <nav class="mob-nav" aria-label="Mobile navigation">
+        <button type="button" class="${state.tab === 'dashboard' ? 'on' : ''}" data-tab="dashboard">
+          ${icons.dashboard()}<span>${esc(t('navDashboard'))}</span>
         </button>
-        <button class="bottom-nav-item ${state.tab === 'posts' && !state.quickSheetOpen ? 'active' : ''}" data-tab="posts">
-          <span class="bottom-nav-pill">${icons.posts()}</span>
-          <span>${esc(t('navPosts'))}</span>
+        <button type="button" class="${state.tab === 'posts' ? 'on' : ''}" data-tab="posts">
+          ${icons.posts()}<span>${esc(t('navPosts'))}</span>
         </button>
-        <button class="bottom-nav-item ${state.tab === 'accounts' && !state.quickSheetOpen ? 'active' : ''}" data-tab="accounts">
-          <span class="bottom-nav-pill">${icons.accounts()}</span>
-          <span>${esc(t('navAccounts'))}</span>
+        <button type="button" class="${state.tab === 'pages' ? 'on' : ''}" data-tab="pages">
+          ${icons.pages()}<span>${esc(t('navPages'))}</span>
         </button>
-        <button class="bottom-nav-item ${state.tab === 'pages' && !state.quickSheetOpen ? 'active' : ''}" data-tab="pages">
-          <span class="bottom-nav-pill">${icons.pages()}</span>
-          <span>${esc(t('navPages'))}</span>
+        <button type="button" class="${state.tab === 'accounts' ? 'on' : ''}" data-tab="accounts">
+          ${icons.drive()}<span>${esc(t('navAccounts'))}</span>
         </button>
-        <button type="button" id="mobileMoreBtn" class="bottom-nav-item ${state.quickSheetOpen || ['repost', 'servers', 'licenses', 'logs', 'settings'].includes(state.tab) ? 'active' : ''}" aria-expanded="${state.quickSheetOpen ? 'true' : 'false'}">
-          <span class="bottom-nav-pill">${icons.moreHorizontal()}</span>
-          <span>${esc(t('navMore'))}</span>
+        <button type="button" class="${state.tab === 'repost' ? 'on' : ''}" data-tab="repost">
+          ${icons.repeat()}<span>${esc(t('navRepost'))}</span>
+        </button>
+        <button type="button" class="${state.tab === 'settings' ? 'on' : ''}" data-tab="settings">
+          ${icons.settings()}<span>${esc(t('navSettings'))}</span>
         </button>
       </nav>
     </div>
 
-    ${renderPageDrawer(state.drawer, state.driveInfo, state.driveFolders, state.dashboard.uploadServers || [], state.lang, state.busy)}
+    ${renderPageDrawer(state.drawer, state.driveInfo, state.driveFolders, state.dashboard.uploadServers || [], state.lang, state.busy, isAdmin)}
     ${renderPickPagesModal(state.modal, state.lang)}
     ${renderRepostQueueModal(state.modal, state.lang, state.busy)}
+    ${renderRepostWizardModal(state.repostWizard, state.dashboard.pages || [], state.lang, state.busy, isAdmin)}
     ${renderConfirmModal(state.confirm, state.lang)}
-    ${renderQuickActionsSheet(state.quickSheetOpen, globalPaused, state.lang, isAdmin, {
-      workspaceLabel: workspaceBadgeText,
-      effectiveDark: isEffectiveDark(),
-    })}
     ${renderCommandPalette(state.palette, state.dashboard.pages || [], globalPaused, state.lang, isAdmin)}
-    ${state.toast ? `<div class="toast" role="status" aria-live="polite">${esc(state.toast)}</div>` : ''}
+    ${state.toast ? `<div class="toast" role="status" aria-live="polite">${icons.checkCircle()}<span>${esc(state.toast)}</span></div>` : ''}
   `;
 
   runCountUps();
   bindEvents();
   enhanceCustomSelects();
+  startFlowAnimation();
 }
 
 function switchTab(nextTab) {
+  if ((nextTab === 'servers' || nextTab === 'licenses') && state.role !== 'admin') {
+    nextTab = 'dashboard';
+  }
   withViewTransition(async () => {
     state.tab = nextTab;
-    state.quickSheetOpen = false;
+    state.mobileSidebarOpen = false;
     state.palette.open = false;
     if (nextTab === 'posts') {
       await loadPosts().catch((e) => showToast(e.message));
@@ -1065,8 +1341,12 @@ function switchTab(nextTab) {
       await loadEvents().catch((e) => showToast(e.message));
     } else if (nextTab === 'repost') {
       await loadRepostSources().catch((e) => showToast(e.message));
+    } else if (nextTab === 'servers' && state.role === 'admin') {
+      const eng = await api('/api/repost/engine').catch(() => null);
+      if (eng) applyRepostEngineToState(eng);
     }
     render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
   });
 }
 
@@ -1088,16 +1368,15 @@ function triggerGlobalPauseConfirm() {
 }
 
 function bindEvents() {
-  document.getElementById('langToggleBtn')?.addEventListener('click', () => {
+  const toggleLanguage = () => {
     state.lang = state.lang === 'ps' ? 'en' : 'ps';
     safeStorageSet('pp_lang', state.lang);
     render();
-  });
-  document.getElementById('settingsLangBtn')?.addEventListener('click', () => {
-    state.lang = state.lang === 'ps' ? 'en' : 'ps';
-    safeStorageSet('pp_lang', state.lang);
-    render();
-  });
+  };
+
+  document.getElementById('langToggleBtn')?.addEventListener('click', toggleLanguage);
+  document.getElementById('settingsLangBtn')?.addEventListener('click', toggleLanguage);
+  document.getElementById('sbLangBtn')?.addEventListener('click', toggleLanguage);
 
   document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
     state.theme = isEffectiveDark() ? 'light' : 'dark';
@@ -1123,19 +1402,20 @@ function bindEvents() {
     render();
   });
 
+  document.getElementById('menuBtn')?.addEventListener('click', () => {
+    state.mobileSidebarOpen = !state.mobileSidebarOpen;
+    document.body.classList.toggle('sb-open', state.mobileSidebarOpen);
+  });
+
+  document.getElementById('sbOverlay')?.addEventListener('click', () => {
+    state.mobileSidebarOpen = false;
+    document.body.classList.remove('sb-open');
+  });
+
   document.getElementById('cmdPaletteBtn')?.addEventListener('click', () => {
     state.palette = { open: true, query: '' };
     render();
     document.getElementById('paletteInput')?.focus();
-  });
-  document.getElementById('mobileSearchBtn')?.addEventListener('click', () => {
-    state.palette = { open: true, query: '' };
-    render();
-    document.getElementById('paletteInput')?.focus();
-  });
-  document.getElementById('mobileMoreBtn')?.addEventListener('click', () => {
-    state.quickSheetOpen = !state.quickSheetOpen;
-    render();
   });
 
   document.getElementById('paletteInput')?.addEventListener('input', (e) => {
@@ -1179,12 +1459,15 @@ function bindEvents() {
   });
 
   async function performLogout() {
+    stopFlowAnimation();
     await api('/api/logout', { method: 'POST', body: '{}' }).catch(() => {});
     state.authenticated = false;
     state.role = null;
     state.workspaceLabel = '';
     state.maxPages = null;
+    state.mobileSidebarOpen = false;
     state.licenses = [];
+    state.revealedLicenseIds = new Set();
     state.createdLicenseKey = '';
     state.accounts = [];
     state.posts = [];
@@ -1220,12 +1503,11 @@ function bindEvents() {
       testResult: null,
     };
     state.repostSources = [];
-    resetRepostForm();
+    resetRepostWizard();
     state.tab = 'dashboard';
     state.drawer = null;
     state.modal = null;
     state.confirm = null;
-    state.quickSheetOpen = false;
     state.palette.open = false;
     render();
   }
@@ -1245,6 +1527,7 @@ function bindEvents() {
   }
 
   document.getElementById('logoutBtn')?.addEventListener('click', performLogout);
+  document.getElementById('sidebarLogoutBtn')?.addEventListener('click', performLogout);
   document.getElementById('refreshBtn')?.addEventListener('click', performRefresh);
 
   async function runSyncAllDrive() {
@@ -1280,7 +1563,7 @@ function bindEvents() {
   document.getElementById('pagesGoAccountsBtn')?.addEventListener('click', () => switchTab('accounts'));
   document.getElementById('globalPauseBtn')?.addEventListener('click', triggerGlobalPauseConfirm);
 
-  // Dashboard & Pages filters
+  // Dashboard, Pages & Repost Search + Filters
   document.getElementById('dashSearchInput')?.addEventListener('input', (e) => {
     const pos = e.target.selectionStart;
     state.dashFilters.search = e.target.value;
@@ -1298,6 +1581,16 @@ function bindEvents() {
     state.pagesPageNum = 1;
     render();
     const el = document.getElementById('pagesSearchInput');
+    if (el) {
+      el.focus();
+      el.setSelectionRange(pos, pos);
+    }
+  });
+  document.getElementById('rpSrch')?.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart;
+    state.repostSearch = e.target.value;
+    render();
+    const el = document.getElementById('rpSrch');
     if (el) {
       el.focus();
       el.setSelectionRange(pos, pos);
@@ -1417,14 +1710,11 @@ function bindEvents() {
       } else if (action === 'close-modal') {
         state.modal = null;
         render();
+      } else if (action === 'close-modal-backdrop' && evt.target === el) {
+        state.modal = null;
+        render();
       } else if (action === 'close-confirm') {
         state.confirm = null;
-        render();
-      } else if (action === 'close-quick') {
-        state.quickSheetOpen = false;
-        render();
-      } else if (action === 'close-quick-backdrop' && evt.target === el) {
-        state.quickSheetOpen = false;
         render();
       } else if (action === 'close-palette-backdrop' && evt.target === el) {
         state.palette.open = false;
@@ -1432,6 +1722,13 @@ function bindEvents() {
       } else if (action === 'set-post-status') {
         state.postFilters.status = el.dataset.val || '';
         state.postsPageNum = 1;
+        render();
+      } else if (action === 'set-pages-tab') {
+        state.pagesStatusFilter = el.dataset.val || '';
+        state.pagesPageNum = 1;
+        render();
+      } else if (action === 'set-repost-tab') {
+        state.repostStatusFilter = el.dataset.val || '';
         render();
       } else if (action === 'sync-all-drive') {
         await runSyncAllDrive();
@@ -1488,16 +1785,9 @@ function bindEvents() {
         state.accent = el.dataset.val;
         safeStorageSet('pp_accent', state.accent);
         render();
-      } else if (action === 'inspect-slot') {
-        const pageId = Number(el.dataset.pageId);
-        const slotId = el.dataset.slotId;
-        const same = state.activeSlotPopover?.pageId === pageId && state.activeSlotPopover?.slotId === slotId;
-        state.activeSlotPopover = same ? null : { pageId, slotId };
-        render();
       } else if (action === 'run-palette-action') {
         const cmd = el.dataset.cmd;
         state.palette.open = false;
-        state.quickSheetOpen = false;
         if (cmd === 'cmd-posts') switchTab('posts');
         else if (cmd === 'cmd-repost') switchTab('repost');
         else if (cmd === 'cmd-servers') switchTab('servers');
@@ -1508,8 +1798,11 @@ function bindEvents() {
         else if (cmd === 'cmd-settings') switchTab('settings');
       } else if (action === 'go-servers-from-drawer') {
         state.drawer = null;
-        switchTab('servers');
+        if (state.role === 'admin') switchTab('servers');
+      } else if (action === 'go-servers-from-repost') {
+        if (state.role === 'admin') switchTab('servers');
       } else if (action === 'go-accounts-from-repost') {
+        state.repostWizard.open = false;
         switchTab('accounts');
       } else if (action === 'set-repost-engine-mode') {
         syncRepostEngineFormInputs();
@@ -1517,57 +1810,84 @@ function bindEvents() {
         state.repostEngineForm.error = '';
         state.repostEngineForm.testResult = null;
         render();
+      } else if (action === 'open-repost-wizard') {
+        resetRepostWizard(null);
+        state.repostWizard.open = true;
+        render();
+        document.getElementById('repostUrlInput')?.focus();
+      } else if (action === 'close-repost-wiz') {
+        state.repostWizard.open = false;
+        render();
+      } else if (action === 'close-repost-wiz-backdrop' && evt.target === el) {
+        state.repostWizard.open = false;
+        render();
+      } else if (action === 'wiz-pick-platform') {
+        syncRepostWizardInputs();
+        state.repostWizard.platform = el.dataset.pl || 'youtube';
+        state.repostWizard.form.error = '';
+        render();
+      } else if (action === 'wiz-set-sort') {
+        syncRepostWizardInputs();
+        state.repostWizard.form.sort_order = el.dataset.val || 'viral';
+        render();
+      } else if (action === 'wiz-pick-page') {
+        syncRepostWizardInputs();
+        state.repostWizard.form.page_id = String(el.dataset.val || '');
+        state.repostWizard.form.error = '';
+        render();
+      } else if (action === 'wiz-next-step') {
+        syncRepostWizardInputs();
+        const rf = state.repostWizard.form;
+        const step = state.repostWizard.step;
+        rf.error = '';
+        if (step === 1) {
+          const urlVal = (rf.source_url || '').trim();
+          if (!urlVal || !/^https?:\/\//i.test(urlVal)) {
+            rf.error = t('ccWizUrlRequired');
+            render();
+            document.getElementById('repostUrlInput')?.focus();
+            return;
+          }
+          const detected = detectPlatformFromUrl(urlVal);
+          if (detected) state.repostWizard.platform = detected;
+        }
+        if (step === 3 && (state.dashboard?.pages || []).length > 0 && !rf.page_id) {
+          rf.error = t('ccWizPageRequired');
+          render();
+          return;
+        }
+        state.repostWizard.step = Math.min(5, step + 1);
+        render();
+        const mb = document.querySelector('#rpModal .mb');
+        if (mb) mb.scrollTop = 0;
+      } else if (action === 'wiz-prev-step') {
+        syncRepostWizardInputs();
+        state.repostWizard.form.error = '';
+        state.repostWizard.step = Math.max(1, state.repostWizard.step - 1);
+        render();
       } else if (action === 'set-repost-period') {
-        syncRepostFormInputs();
-        state.repostForm.newSlotPeriod = el.dataset.val === 'AM' ? 'AM' : 'PM';
+        syncRepostWizardInputs();
+        state.repostWizard.form.newSlotPeriod = el.dataset.val === 'AM' ? 'AM' : 'PM';
         render();
       } else if (action === 'quick-add-repost-slot') {
-        syncRepostFormInputs();
+        syncRepostWizardInputs();
         const slotVal = el.dataset.slot;
-        if (slotVal && !state.repostForm.slots.includes(slotVal)) {
-          state.repostForm.slots.push(slotVal);
-          state.repostForm.slots.sort();
+        if (slotVal && !state.repostWizard.form.slots.includes(slotVal)) {
+          state.repostWizard.form.slots.push(slotVal);
+          state.repostWizard.form.slots.sort();
           render();
         }
       } else if (action === 'remove-repost-slot') {
-        syncRepostFormInputs();
-        if (state.repostForm.slots.length > 1) {
-          state.repostForm.slots.splice(Number(el.dataset.idx), 1);
+        syncRepostWizardInputs();
+        if (state.repostWizard.form.slots.length > 1) {
+          state.repostWizard.form.slots.splice(Number(el.dataset.idx), 1);
           render();
         }
       } else if (action === 'edit-repost-source') {
         const src = state.repostSources.find((x) => x.id === id);
         if (src) {
-          let parsedSlots = ['09:00', '15:00', '21:00'];
-          if (Array.isArray(src.slots)) {
-            parsedSlots = src.slots;
-          } else {
-            try {
-              parsedSlots = JSON.parse(src.slots || '[]');
-            } catch {
-              parsedSlots = ['09:00', '15:00', '21:00'];
-            }
-          }
-          state.repostForm = {
-            editingId: src.id,
-            name: src.name || '',
-            source_url: src.source_url || '',
-            page_id: String(src.page_id || ''),
-            sort_order: src.sort_order || 'viral',
-            max_duration_sec: Number(src.max_duration_sec || 300),
-            caption_mode: src.caption_mode || 'clean_original',
-            custom_caption: src.custom_caption || '',
-            slots: Array.isArray(parsedSlots) && parsedSlots.length > 0 ? parsedSlots : ['09:00', '15:00', '21:00'],
-            newSlotHour: 9,
-            newSlotMinute: 0,
-            newSlotPeriod: 'AM',
-            jitter_minutes: Number(src.jitter_minutes ?? 10),
-            daily_cap: Number(src.daily_cap ?? 3),
-            status: src.status === 'paused' ? 'paused' : 'active',
-            error: '',
-          };
+          resetRepostWizard(src);
           render();
-          window.scrollTo({ top: 0, behavior: 'smooth' });
           document.getElementById('repostUrlInput')?.focus();
         }
       } else if (action === 'sync-repost-source') {
@@ -1668,7 +1988,7 @@ function bindEvents() {
           danger: true,
           onConfirm: async () => {
             await api(`/api/repost/sources/${id}`, { method: 'DELETE' });
-            if (state.repostForm.editingId === id) resetRepostForm();
+            if (state.repostWizard.form.editingId === id) resetRepostWizard();
             await loadRepostSources();
           },
         };
@@ -1683,6 +2003,7 @@ function bindEvents() {
             relay_secret: '',
             has_secret: Boolean(srv.has_secret),
             clear_secret: false,
+            is_default: Boolean(srv.is_default),
             error: '',
             testResult: null,
           };
@@ -1716,20 +2037,6 @@ function bindEvents() {
           },
         };
         render();
-      } else if (action === 'mobile-refresh') {
-        state.quickSheetOpen = false;
-        await performRefresh();
-      } else if (action === 'mobile-toggle-theme') {
-        state.theme = isEffectiveDark() ? 'light' : 'dark';
-        safeStorageSet('pp_theme', state.theme);
-        render();
-      } else if (action === 'mobile-toggle-lang') {
-        state.lang = state.lang === 'ps' ? 'en' : 'ps';
-        safeStorageSet('pp_lang', state.lang);
-        render();
-      } else if (action === 'mobile-logout') {
-        state.quickSheetOpen = false;
-        await performLogout();
       } else if (action === 'open-drawer') {
         await openDrawer(id, el.dataset.drawerTab || 'schedule');
       } else if (action === 'sync-page-drive') {
@@ -1846,6 +2153,23 @@ function bindEvents() {
           },
         };
         render();
+      } else if (action === 'toggle-reveal-license') {
+        if (state.revealedLicenseIds.has(id)) state.revealedLicenseIds.delete(id);
+        else state.revealedLicenseIds.add(id);
+        render();
+      } else if (action === 'copy-license-key') {
+        const rawKey = el.dataset.key || '';
+        if (rawKey) {
+          await navigator.clipboard?.writeText(rawKey).catch(() => {});
+          showToast(t('copiedMsg'));
+        }
+      } else if (action === 'share-license-key') {
+        const rawKey = el.dataset.key || '';
+        const lbl = el.dataset.label || '';
+        if (rawKey && navigator.share) {
+          const text = lbl ? `${lbl}: ${rawKey}` : rawKey;
+          await navigator.share({ title: t('appName'), text }).catch(() => {});
+        }
       } else if (action === 'toggle-license') {
         const nextStatus = el.dataset.status === 'active' ? 'disabled' : 'active';
         await api(`/api/licenses/${id}`, { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) })
@@ -2047,6 +2371,7 @@ function bindEvents() {
         relay_url: (state.serverForm.relay_url || '').trim(),
         relay_secret: (state.serverForm.relay_secret || '').trim(),
         clear_secret: Boolean(state.serverForm.clear_secret),
+        is_default: Boolean(state.serverForm.is_default),
       };
       if (editingId) {
         await api(`/api/servers/${editingId}`, {
@@ -2070,7 +2395,7 @@ function bindEvents() {
     }
   });
 
-  // Repost Engine & Source Form Handlers
+  // Repost Engine Handlers (Admin Servers & Engine view)
   document.getElementById('testRepostEngineBtn')?.addEventListener('click', async () => {
     syncRepostEngineFormInputs();
     const ef = state.repostEngineForm;
@@ -2161,32 +2486,45 @@ function bindEvents() {
     }
   });
 
-  document.getElementById('cancelEditRepostBtn')?.addEventListener('click', () => {
-    resetRepostForm();
+  // Repost Wizard Handlers (#rpModal)
+  document.getElementById('repostUrlInput')?.addEventListener('input', (e) => {
+    const val = e.target.value;
+    state.repostWizard.form.source_url = val;
+    const detected = detectPlatformFromUrl(val);
+    if (detected && detected !== state.repostWizard.platform) {
+      state.repostWizard.platform = detected;
+      document.querySelectorAll('#rpModal .plt-t').forEach((btn) => {
+        btn.classList.toggle('on', btn.dataset.pl === detected);
+      });
+    }
+  });
+
+  document.getElementById('repostSortSelect')?.addEventListener('change', () => {
+    syncRepostWizardInputs();
     render();
   });
 
   document.getElementById('repostCaptionModeSelect')?.addEventListener('change', () => {
-    syncRepostFormInputs();
+    syncRepostWizardInputs();
     render();
   });
 
   document.getElementById('addRepostSlotBtn')?.addEventListener('click', () => {
-    syncRepostFormInputs();
-    const hour12 = Number(document.getElementById('repostSlotHour')?.value || state.repostForm.newSlotHour || 9);
-    const minute = Number(document.getElementById('repostSlotMinute')?.value ?? state.repostForm.newSlotMinute ?? 0);
-    const val = to24hHHMM(hour12, minute, state.repostForm.newSlotPeriod || 'AM');
-    if (val && !state.repostForm.slots.includes(val)) {
-      state.repostForm.slots.push(val);
-      state.repostForm.slots.sort();
+    syncRepostWizardInputs();
+    const rf = state.repostWizard.form;
+    const hour12 = Number(document.getElementById('repostSlotHour')?.value || rf.newSlotHour || 9);
+    const minute = Number(document.getElementById('repostSlotMinute')?.value ?? rf.newSlotMinute ?? 0);
+    const val = to24hHHMM(hour12, minute, rf.newSlotPeriod || 'AM');
+    if (val && !rf.slots.includes(val)) {
+      rf.slots.push(val);
+      rf.slots.sort();
       render();
     }
   });
 
-  document.getElementById('repostSourceForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    syncRepostFormInputs();
-    const rf = state.repostForm;
+  document.getElementById('wzSaveBtn')?.addEventListener('click', async () => {
+    syncRepostWizardInputs();
+    const rf = state.repostWizard.form;
     const editingId = rf.editingId;
     rf.error = '';
     state.busy.add('save-repost-source');
@@ -2217,7 +2555,7 @@ function bindEvents() {
           body: JSON.stringify(payload),
         });
       }
-      resetRepostForm();
+      resetRepostWizard(null);
       await loadRepostSources();
       if (saveRes?.sync?.dispatched) {
         showToast(t('repostCloudSyncToast'));
@@ -2226,7 +2564,7 @@ function bindEvents() {
         showToast(t(editingId ? 'repostUpdatedToast' : 'repostAddedToast'));
       }
     } catch (err) {
-      state.repostForm.error = err.message;
+      state.repostWizard.form.error = err.message;
     } finally {
       state.busy.delete('save-repost-source');
       render();
@@ -2299,22 +2637,23 @@ function bindEvents() {
             clear_relay_secret: true,
           };
     try {
+      const baseBody = {
+        name: p.name.trim(),
+        status: p.status,
+        timezone: p.timezone.trim(),
+        slots: state.drawer.slots,
+        jitter_minutes: p.jitter_minutes,
+        auto_cap: !state.drawer.customCap,
+        daily_cap: p.daily_cap,
+        min_gap_minutes: p.min_gap_minutes,
+        ramp_up_enabled: p.ramp_up_enabled,
+        ramp_start: p.ramp_start,
+        ramp_step_days: p.ramp_step_days,
+        ...(state.role === 'admin' ? uploadPayload : {}),
+      };
       await api(`/api/pages/${p.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          name: p.name.trim(),
-          status: p.status,
-          timezone: p.timezone.trim(),
-          slots: state.drawer.slots,
-          jitter_minutes: p.jitter_minutes,
-          auto_cap: !state.drawer.customCap,
-          daily_cap: p.daily_cap,
-          min_gap_minutes: p.min_gap_minutes,
-          ramp_up_enabled: p.ramp_up_enabled,
-          ramp_start: p.ramp_start,
-          ramp_step_days: p.ramp_step_days,
-          ...uploadPayload,
-        }),
+        body: JSON.stringify(baseBody),
       });
       if (state.drawer?.page?.id === p.id) {
         if (mode.startsWith('server:')) {
@@ -2410,14 +2749,19 @@ document.addEventListener('keydown', (e) => {
     closeAllCustomSelects();
     return;
   }
+  if (state.mobileSidebarOpen) {
+    state.mobileSidebarOpen = false;
+    document.body.classList.remove('sb-open');
+    return;
+  }
   if (state.palette.open) {
     state.palette.open = false;
     render();
-  } else if (state.quickSheetOpen) {
-    state.quickSheetOpen = false;
-    render();
   } else if (state.confirm) {
     state.confirm = null;
+    render();
+  } else if (state.repostWizard.open) {
+    state.repostWizard.open = false;
     render();
   } else if (state.modal) {
     state.modal = null;
@@ -2439,15 +2783,9 @@ async function init() {
   if (tabParam && ['dashboard', 'posts', 'accounts', 'pages', 'servers', 'repost', 'licenses', 'logs', 'settings'].includes(tabParam)) {
     state.tab = tabParam;
   }
-  if (fbError) {
-    state.fbOAuthBanner = fbError;
-  }
-  if (googleConnected === '1') {
-    state.googleBanner = t('googleConnectedSuccess');
-  }
-  if (googleError) {
-    state.googleError = googleError;
-  }
+  if (fbError) state.fbOAuthBanner = fbError;
+  if (googleConnected === '1') state.googleBanner = t('googleConnectedSuccess');
+  if (googleError) state.googleError = googleError;
 
   try {
     const sess = await api('/api/session');
@@ -2462,7 +2800,7 @@ async function init() {
   state.checkingAuth = false;
 
   if (state.authenticated) {
-    if (state.tab === 'licenses' && state.role !== 'admin') {
+    if ((state.tab === 'licenses' || state.tab === 'servers') && state.role !== 'admin') {
       state.tab = 'dashboard';
     }
     state.initialLoading = true;

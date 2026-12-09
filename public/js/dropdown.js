@@ -16,6 +16,7 @@ const MINI_ICONS = {
   check: `<svg class="cs-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11.5 14.5 16 9.5"/></svg>`,
   pause: `<svg class="cs-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`,
   accounts: `<svg class="cs-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+  caption: `<svg class="cs-opt-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>`,
 };
 
 let activeSession = null;
@@ -88,7 +89,7 @@ function openCustomSelect(selectEl, triggerBtn) {
     selected: o.value === selectEl.value,
   }));
 
-  const isMobile = window.innerWidth <= 720;
+  const isMobile = window.innerWidth <= 780;
   const isCompact = selectEl.classList.contains('time12-select');
   const searchable = !isCompact && (selectEl.dataset.search === '1' || options.length >= 7);
   const title = findFieldLabel(selectEl);
@@ -191,7 +192,7 @@ function renderPortal() {
           <div class="cs-sheet-handle" aria-hidden="true"></div>
           <div class="cs-sheet-head">
             <strong class="cs-sheet-title">${esc(s.title || (lang === 'en' ? 'Select option' : 'انتخاب وکړئ'))}</strong>
-            <button type="button" class="btn btn-icon btn-sm" id="csCloseSheetBtn" aria-label="Close">×</button>
+            <button type="button" class="ico-btn cs-close-btn" id="csCloseSheetBtn" aria-label="Close">×</button>
           </div>
           ${
             s.searchable
