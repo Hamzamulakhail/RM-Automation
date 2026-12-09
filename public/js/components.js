@@ -1466,14 +1466,28 @@ function platformLabel(p) {
 
 export function renderRepostView(state, lang, busyMap) {
   const t = (k, v) => translate(lang, k, v);
-  const engine = state.repostEngine || { configured: false, engine_url: '', has_secret: false };
+  const engine = state.repostEngine || {
+    configured: false,
+    runner_mode: 'github',
+    engine_url: '',
+    has_secret: false,
+    github_repo: '',
+    github_branch: 'main',
+    has_github_token: false,
+  };
   const ef = state.repostEngineForm || {
+    runner_mode: engine.runner_mode || 'github',
+    github_repo: engine.github_repo || '',
+    github_branch: engine.github_branch || 'main',
+    github_token: '',
+    clear_github_token: false,
     engine_url: engine.engine_url || '',
     engine_secret: '',
     clear_secret: false,
     error: '',
     testResult: null,
   };
+  const mode = ef.runner_mode === 'http' ? 'http' : 'github';
   const rf = state.repostForm || {};
   const pages = state.dashboard?.pages || [];
   const sources = state.repostSources || [];
@@ -1507,38 +1521,95 @@ export function renderRepostView(state, lang, busyMap) {
         </div>
 
         <form id="repostEngineForm" class="stack-sm">
-          <div class="form-grid form-grid-2">
-            <div class="field">
-              <label for="repostEngineUrlInput">${esc(t('repostEngineUrlLabel'))}</label>
-              <input
-                id="repostEngineUrlInput"
-                type="url"
-                class="input ltr"
-                value="${esc(ef.engine_url ?? engine.engine_url ?? '')}"
-                placeholder="${esc(t('repostEngineUrlPlaceholder'))}"
-                required
-              />
-            </div>
-            <div class="field">
-              <label for="repostEngineSecretInput">${esc(t('repostEngineSecretLabel'))}</label>
-              <input
-                id="repostEngineSecretInput"
-                type="password"
-                class="input ltr"
-                value="${esc(ef.engine_secret || '')}"
-                placeholder="${esc(engine.has_secret ? t('relaySecretSavedPlaceholder') : t('repostEngineSecretPlaceholder'))}"
-                autocomplete="new-password"
-              />
-            </div>
+          <div class="seg-group seg-group-2col" role="group" aria-label="${esc(t('repostEngineTitle'))}">
+            <button type="button" class="seg-btn ${mode === 'github' ? 'active' : ''}" data-action="set-repost-engine-mode" data-val="github">
+              ${esc(t('repostModeGithubBtn'))}
+            </button>
+            <button type="button" class="seg-btn ${mode === 'http' ? 'active' : ''}" data-action="set-repost-engine-mode" data-val="http">
+              ${esc(t('repostModeHttpBtn'))}
+            </button>
           </div>
 
           ${
-            engine.has_secret
-              ? `<label class="row-start small-text" style="cursor:pointer">
-                   <input id="repostClearSecretCb" type="checkbox" ${ef.clear_secret ? 'checked' : ''} />
-                   <span>${esc(t('relayClearSecretBtn'))}</span>
-                 </label>`
-              : ''
+            mode === 'github'
+              ? `
+                <div class="form-grid form-grid-2">
+                  <div class="field">
+                    <label for="repostGithubRepoInput">${esc(t('repostGithubRepoLabel'))}</label>
+                    <input
+                      id="repostGithubRepoInput"
+                      type="text"
+                      class="input ltr"
+                      value="${esc(ef.github_repo ?? engine.github_repo ?? '')}"
+                      placeholder="${esc(t('repostGithubRepoPlaceholder'))}"
+                      required
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="repostGithubBranchInput">${esc(t('repostGithubBranchLabel'))}</label>
+                    <input
+                      id="repostGithubBranchInput"
+                      type="text"
+                      class="input ltr"
+                      value="${esc(ef.github_branch ?? engine.github_branch ?? 'main')}"
+                      placeholder="main"
+                    />
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="repostGithubTokenInput">${esc(t('repostGithubTokenLabel'))}</label>
+                  <input
+                    id="repostGithubTokenInput"
+                    type="password"
+                    class="input ltr"
+                    value="${esc(ef.github_token || '')}"
+                    placeholder="${esc(engine.has_github_token ? t('relaySecretSavedPlaceholder') : t('repostGithubTokenPlaceholder'))}"
+                    autocomplete="new-password"
+                  />
+                </div>
+                ${
+                  engine.has_github_token
+                    ? `<label class="row-start small-text" style="cursor:pointer">
+                         <input id="repostClearGithubTokenCb" type="checkbox" ${ef.clear_github_token ? 'checked' : ''} />
+                         <span>${esc(t('repostGithubClearTokenBtn'))}</span>
+                       </label>`
+                    : ''
+                }
+              `
+              : `
+                <div class="form-grid form-grid-2">
+                  <div class="field">
+                    <label for="repostEngineUrlInput">${esc(t('repostEngineUrlLabel'))}</label>
+                    <input
+                      id="repostEngineUrlInput"
+                      type="url"
+                      class="input ltr"
+                      value="${esc(ef.engine_url ?? engine.engine_url ?? '')}"
+                      placeholder="${esc(t('repostEngineUrlPlaceholder'))}"
+                      required
+                    />
+                  </div>
+                  <div class="field">
+                    <label for="repostEngineSecretInput">${esc(t('repostEngineSecretLabel'))}</label>
+                    <input
+                      id="repostEngineSecretInput"
+                      type="password"
+                      class="input ltr"
+                      value="${esc(ef.engine_secret || '')}"
+                      placeholder="${esc(engine.has_secret ? t('relaySecretSavedPlaceholder') : t('repostEngineSecretPlaceholder'))}"
+                      autocomplete="new-password"
+                    />
+                  </div>
+                </div>
+                ${
+                  engine.has_secret
+                    ? `<label class="row-start small-text" style="cursor:pointer">
+                         <input id="repostClearSecretCb" type="checkbox" ${ef.clear_secret ? 'checked' : ''} />
+                         <span>${esc(t('relayClearSecretBtn'))}</span>
+                       </label>`
+                    : ''
+                }
+              `
           }
 
           ${ef.error ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(ef.error)}</span></div>` : ''}
@@ -1563,7 +1634,7 @@ export function renderRepostView(state, lang, busyMap) {
           </div>
         </form>
 
-        <details class="adv-panel">
+        <details class="adv-panel" ${!engine.configured && mode === 'github' ? 'open' : ''}>
           <summary class="adv-summary">${esc(t('repostFreeSetupTitle'))}</summary>
           <div class="adv-body stack-sm small-text muted">
             <div>${esc(t('repostFreeStep1'))}</div>

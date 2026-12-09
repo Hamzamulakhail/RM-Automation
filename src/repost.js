@@ -1,4 +1,11 @@
-import { base64UrlDecodeToString, decryptText } from './crypto.js';
+import {
+  base64UrlDecodeToString,
+  decryptText,
+  generateRandomToken,
+  sha256Hex,
+  signToken,
+  verifyToken,
+} from './crypto.js';
 import { prepareEventStmt } from './db.js';
 import {
   classifyFacebookError,
@@ -9,6 +16,7 @@ import { getLocalParts, parseSlotMinutes } from './timezone.js';
 
 const REPOST_BACKOFF_MINUTES = [3, 15, 45, 180];
 const MAX_REPOST_ATTEMPTS = 4;
+const WORKFLOW_FILE = 'repost-runner.yml';
 
 export function scopeKeyForLicense(licenseId) {
   return licenseId == null ? 'admin' : `lic:${Number(licenseId)}`;
@@ -74,6 +82,29 @@ export function validateRepostSourceUrl(rawUrl) {
   return parsed.toString();
 }
 
+export function validateGithubRepo(rawRepo) {
+  let s = typeof rawRepo === 'string' ? rawRepo.trim() : '';
+  if (!s) return '';
+  s = s.replace(/^https?:\/\/(?:www\.)?github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  const parts = s.split('/').filter(Boolean);
+  if (parts.length >= 2) {
+    s = `${parts[0]}/${parts[1]}`;
+  }
+  if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(s) || s.includes('..')) {
+    throw new Error('Enter GitHub repo as username/repo-name (for example: rahimzoy/RM-Automation).');
+  }
+  return s;
+}
+
+export function validateGithubBranch(rawBranch) {
+  const b = typeof rawBranch === 'string' ? rawBranch.trim() : '';
+  if (!b) return 'main';
+  if (!/^[a-zA-Z0-9._/-]{1,80}$/.test(b) || b.includes('..') || b.startsWith('/') || b.endsWith('/')) {
+    throw new Error('Invalid GitHub branch name.');
+  }
+  return b;
+}
+
 export function detectRepostPlatform(rawUrl) {
   try {
     const host = new URL(rawUrl).hostname.toLowerCase();
@@ -90,26 +121,61 @@ export function detectRepostPlatform(rawUrl) {
 export async function getRepostEngineConfig(env, licenseId) {
   const scopeKey = scopeKeyForLicense(licenseId);
   const row = await env.DB.prepare(
-    `SELECT engine_url, encrypted_engine_secret, updated_at FROM repost_settings WHERE scope_key = ?`
+    `SELECT runner_mode, engine_url, encrypted_engine_secret,
+            github_repo, github_branch, encrypted_github_token, app_origin, updated_at
+     FROM repost_settings WHERE scope_key = ?`
   )
     .bind(scopeKey)
     .first();
 
-  if (!row || !row.engine_url) {
-    return { configured: false, engineUrl: '', engineSecret: '', hasSecret: false, updatedAt: row?.updated_at || null };
+  if (!row) {
+    return {
+      configured: false,
+      runnerMode: 'github',
+      engineUrl: '',
+      engineSecret: '',
+      hasSecret: false,
+      githubRepo: '',
+      githubBranch: 'main',
+      githubToken: '',
+      hasGithubToken: false,
+      appOrigin: '',
+      updatedAt: null,
+    };
   }
 
-  let engineSecret = '';
-  if (row.encrypted_engine_secret) {
-    engineSecret = await decryptText(row.encrypted_engine_secret, env.ENCRYPTION_KEY).catch(() => '');
-  }
+  const runnerMode = !row.github_repo && row.engine_url ? 'http' : row.runner_mode === 'http' ? 'http' : 'github';
+  const engineUrl = String(row.engine_url || '').replace(/\/+$/, '');
+  const githubRepo = String(row.github_repo || '').trim();
+  const githubBranch = String(row.github_branch || 'main').trim() || 'main';
+  const appOrigin = String(row.app_origin || '').replace(/\/+$/, '');
+
+  const [engineSecret, githubToken] = await Promise.all([
+    row.encrypted_engine_secret
+      ? decryptText(row.encrypted_engine_secret, env.ENCRYPTION_KEY).catch(() => '')
+      : Promise.resolve(''),
+    row.encrypted_github_token
+      ? decryptText(row.encrypted_github_token, env.ENCRYPTION_KEY).catch(() => '')
+      : Promise.resolve(''),
+  ]);
+
+  const configured =
+    runnerMode === 'github'
+      ? Boolean(githubRepo && row.encrypted_github_token)
+      : Boolean(engineUrl);
 
   return {
-    configured: true,
-    engineUrl: row.engine_url.replace(/\/+$/, ''),
+    configured,
+    runnerMode,
+    engineUrl,
     engineSecret,
     hasSecret: Boolean(row.encrypted_engine_secret),
-    updatedAt: row.updated_at,
+    githubRepo,
+    githubBranch,
+    githubToken,
+    hasGithubToken: Boolean(row.encrypted_github_token),
+    appOrigin,
+    updatedAt: row.updated_at || null,
   };
 }
 
@@ -146,6 +212,65 @@ export async function testRepostEngine({ engineUrl, engineSecret = '' }) {
     service: data.service || 'rm-repost-worker',
     ytdlpVersion: data.ytdlpVersion || 'ready',
     authenticated: Boolean(data.authenticated ?? true),
+  };
+}
+
+export async function testGithubRunner({ githubRepo, githubBranch = 'main', githubToken = '' }) {
+  const repo = validateGithubRepo(githubRepo);
+  const branch = validateGithubBranch(githubBranch);
+  if (!repo) {
+    throw new Error('Enter your GitHub Repository (e.g. username/RM-Automation) first.');
+  }
+  if (!githubToken) {
+    throw new Error('Enter your GitHub Personal Access Token first.');
+  }
+
+  const ghHeaders = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${githubToken}`,
+    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'RM-Automation-Worker',
+  };
+
+  let wfRes;
+  try {
+    wfRes = await fetch(
+      `https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW_FILE}`,
+      { headers: ghHeaders, signal: AbortSignal.timeout(15_000) }
+    );
+  } catch (err) {
+    throw new Error(`Could not contact GitHub API: ${err.message}`);
+  }
+
+  const wfData = await wfRes.json().catch(() => null);
+  if (wfRes.status === 401 || wfRes.status === 403) {
+    throw new Error('GitHub Token rejected or missing Actions (Read & Write) permission.');
+  }
+  if (wfRes.status === 404) {
+    throw new Error(
+      `Workflow "${WORKFLOW_FILE}" not found in "${repo}". Make sure you pushed/synced the latest code to GitHub (${branch}).`
+    );
+  }
+  if (!wfRes.ok) {
+    throw new Error(wfData?.message || `GitHub API returned HTTP ${wfRes.status}.`);
+  }
+
+  const branchRes = await fetch(
+    `https://api.github.com/repos/${repo}/branches/${encodeURIComponent(branch)}`,
+    { headers: ghHeaders, signal: AbortSignal.timeout(15_000) }
+  ).catch(() => null);
+
+  if (branchRes && branchRes.status === 404) {
+    throw new Error(`Branch "${branch}" was not found in "${repo}".`);
+  }
+
+  return {
+    ok: true,
+    runnerMode: 'github',
+    repo,
+    branch,
+    workflowName: wfData?.name || WORKFLOW_FILE,
+    state: wfData?.state || 'active',
   };
 }
 
@@ -250,7 +375,7 @@ async function fetchYouTubeDirectPreview(sourceUrl, { sort = 'newest', maxItems 
   const html = await res.text();
   const match = html.match(/var ytInitialData = (\{.+?\});<\/script>/);
   if (!match) {
-    throw new Error('Could not parse YouTube channel videos. Connect the free Repost Engine for full platform access.');
+    throw new Error('Could not parse YouTube channel videos directly.');
   }
 
   const initialData = JSON.parse(match[1]);
@@ -258,7 +383,7 @@ async function fetchYouTubeDirectPreview(sourceUrl, { sort = 'newest', maxItems 
   collectYouTubeRenderers(initialData, collected);
 
   const seen = new Set();
-  let deduped = [];
+  const deduped = [];
   for (const item of collected) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
@@ -279,65 +404,11 @@ async function fetchYouTubeDirectPreview(sourceUrl, { sort = 'newest', maxItems 
   };
 }
 
-export async function fetchSourceVideoList(env, source, engineConfig) {
-  const maxDurationSec = Math.max(15, Math.min(600, Number(source.max_duration_sec || 300)));
-  const sort = ['oldest', 'newest', 'viral'].includes(source.sort_order) ? source.sort_order : 'newest';
-  const platform = source.platform && source.platform !== 'auto' ? source.platform : detectRepostPlatform(source.source_url);
-
-  if (engineConfig?.configured && engineConfig.engineUrl) {
-    const headers = { 'Content-Type': 'application/json' };
-    if (engineConfig.engineSecret) {
-      headers.Authorization = `Bearer ${engineConfig.engineSecret}`;
-    }
-    const res = await fetch(`${engineConfig.engineUrl}/list`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        url: source.source_url,
-        platform,
-        sort,
-        maxItems: 50,
-        maxDurationSec,
-        onlyShorts: platform === 'youtube' && source.source_url.includes('/shorts'),
-      }),
-      signal: AbortSignal.timeout(85_000),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) {
-      throw new Error(data?.error || `Repost Engine /list error (HTTP ${res.status})`);
-    }
-    return data;
-  }
-
-  if (platform === 'youtube') {
-    return fetchYouTubeDirectPreview(source.source_url, {
-      sort,
-      maxItems: 40,
-      maxDurationSec,
-    });
-  }
-
-  throw new Error('Configure your free Repost Engine URL above to scan TikTok, Instagram, or other platforms.');
-}
-
-export async function syncRepostSource(env, source) {
-  const engineConfig = await getRepostEngineConfig(env, source.license_id ?? null);
+export async function upsertRepostQueueItems(env, source, listData) {
   const nowIso = new Date().toISOString();
-
-  let listData;
-  try {
-    listData = await fetchSourceVideoList(env, source, engineConfig);
-  } catch (err) {
-    await env.DB.prepare(
-      `UPDATE repost_sources SET last_checked_at = ?, last_error = ?, updated_at = ? WHERE id = ?`
-    )
-      .bind(nowIso, err.message, nowIso, source.id)
-      .run();
-    throw err;
-  }
-
   const items = Array.isArray(listData?.items) ? listData.items : [];
   const stmts = [];
+
   items.forEach((item, idx) => {
     const videoId = String(item.id || '').trim();
     const videoUrl = String(item.url || '').trim();
@@ -384,8 +455,203 @@ export async function syncRepostSource(env, source) {
     ok: true,
     channelTitle: listData?.channelTitle || '',
     foundCount: items.length,
-    engineUsed: Boolean(engineConfig?.configured),
   };
+}
+
+export async function dispatchGithubRepostJob(env, { licenseId = null, source, queueItem = null, jobType, appOrigin = '' }) {
+  if (!env.SESSION_SECRET) {
+    throw new Error('SESSION_SECRET is not configured.');
+  }
+
+  const engineConfig = await getRepostEngineConfig(env, licenseId);
+  if (engineConfig.runnerMode !== 'github' || !engineConfig.githubRepo || !engineConfig.githubToken) {
+    throw new Error('GitHub Cloud Runner is not configured yet. Enter your GitHub Repo & Token in Repost settings.');
+  }
+
+  let callbackBase = String(appOrigin || engineConfig.appOrigin || '').trim().replace(/\/+$/, '');
+  try {
+    callbackBase = validateRelayUrl(callbackBase).replace(/\/+$/, '');
+  } catch {
+    throw new Error('GitHub Cloud Runner requires your deployed https:// Workers URL. Save settings from your live app URL first.');
+  }
+  if (!callbackBase) {
+    throw new Error('Public HTTPS callback URL is missing. Re-save Repost settings from your live workers.dev URL.');
+  }
+
+  const jobUuid = generateRandomToken(16);
+  const rawNonce = generateRandomToken(24);
+  const nonceHash = await sha256Hex(rawNonce);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const expiresMs = nowMs + 15 * 60_000;
+  const expiresIso = new Date(expiresMs).toISOString();
+
+  await env.DB.prepare(
+    `INSERT INTO repost_jobs (
+       job_uuid, license_id, source_id, queue_item_id, job_type, nonce_hash, status, expires_at, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, 'dispatched', ?, ?)`
+  )
+    .bind(jobUuid, licenseId ?? null, source.id, queueItem ? queueItem.id : null, jobType, nonceHash, expiresIso, nowIso)
+    .run();
+
+  const jobToken = await signToken(
+    { typ: 'repost_job', jobUuid, nonce: rawNonce, exp: expiresMs },
+    env.SESSION_SECRET
+  );
+
+  let ghRes;
+  try {
+    ghRes = await fetch(
+      `https://api.github.com/repos/${engineConfig.githubRepo}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${engineConfig.githubToken}`,
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'RM-Automation-Worker',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          ref: engineConfig.githubBranch || 'main',
+          inputs: {
+            job_id: jobUuid,
+            job_token: jobToken,
+            callback_base: callbackBase,
+          },
+        }),
+        signal: AbortSignal.timeout(15_000),
+      }
+    );
+  } catch (netErr) {
+    await env.DB.prepare(
+      `UPDATE repost_jobs SET status = 'failed', error = ?, finished_at = ? WHERE job_uuid = ?`
+    )
+      .bind(netErr.message, nowIso, jobUuid)
+      .run();
+    throw new Error(`Could not trigger GitHub Runner: ${netErr.message}`);
+  }
+
+  if (!ghRes.ok) {
+    const errJson = await ghRes.json().catch(() => null);
+    const msg =
+      ghRes.status === 404
+        ? `Workflow "${WORKFLOW_FILE}" not found in ${engineConfig.githubRepo}. Push latest code to GitHub first.`
+        : ghRes.status === 401 || ghRes.status === 403
+          ? 'GitHub Token invalid or missing Actions (Read & Write) permission.'
+          : errJson?.message || `GitHub Actions dispatch failed (HTTP ${ghRes.status}).`;
+
+    await env.DB.prepare(
+      `UPDATE repost_jobs SET status = 'failed', error = ?, finished_at = ? WHERE job_uuid = ?`
+    )
+      .bind(msg, nowIso, jobUuid)
+      .run();
+    throw new Error(msg);
+  }
+
+  return { ok: true, dispatched: true, jobId: jobUuid, jobType };
+}
+
+export async function fetchSourceVideoList(env, source, engineConfig) {
+  const maxDurationSec = Math.max(15, Math.min(600, Number(source.max_duration_sec || 300)));
+  const sort = ['oldest', 'newest', 'viral'].includes(source.sort_order) ? source.sort_order : 'newest';
+  const platform = source.platform && source.platform !== 'auto' ? source.platform : detectRepostPlatform(source.source_url);
+
+  if (engineConfig?.runnerMode === 'http' && engineConfig?.configured && engineConfig.engineUrl) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (engineConfig.engineSecret) {
+      headers.Authorization = `Bearer ${engineConfig.engineSecret}`;
+    }
+    const res = await fetch(`${engineConfig.engineUrl}/list`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        url: source.source_url,
+        platform,
+        sort,
+        maxItems: 50,
+        maxDurationSec,
+        onlyShorts: platform === 'youtube' && source.source_url.includes('/shorts'),
+      }),
+      signal: AbortSignal.timeout(85_000),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.ok) {
+      throw new Error(data?.error || `Repost Engine /list error (HTTP ${res.status})`);
+    }
+    return data;
+  }
+
+  if (platform === 'youtube') {
+    return fetchYouTubeDirectPreview(source.source_url, {
+      sort,
+      maxItems: 40,
+      maxDurationSec,
+    });
+  }
+
+  throw new Error('Configure GitHub Cloud Runner (recommended) or a Repost Engine URL above to scan this platform.');
+}
+
+export async function syncRepostSource(env, source, { appOrigin = '', forceCloud = false } = {}) {
+  const engineConfig = await getRepostEngineConfig(env, source.license_id ?? null);
+  const nowIso = new Date().toISOString();
+  const platform = source.platform && source.platform !== 'auto' ? source.platform : detectRepostPlatform(source.source_url);
+
+  if (engineConfig?.runnerMode === 'github' && engineConfig.configured) {
+    let previewResult = null;
+    if (platform === 'youtube' && !forceCloud) {
+      const sort = ['oldest', 'newest', 'viral'].includes(source.sort_order) ? source.sort_order : 'newest';
+      const maxDurationSec = Math.max(15, Math.min(600, Number(source.max_duration_sec || 300)));
+      const direct = await fetchYouTubeDirectPreview(source.source_url, {
+        sort,
+        maxItems: 40,
+        maxDurationSec,
+      }).catch(() => null);
+      if (direct && Array.isArray(direct.items) && direct.items.length > 0) {
+        previewResult = await upsertRepostQueueItems(env, source, direct);
+        return { ...previewResult, engineUsed: false, previewUsed: true };
+      }
+    }
+
+    const effectiveOrigin = appOrigin || engineConfig.appOrigin;
+    try {
+      const dispatch = await dispatchGithubRepostJob(env, {
+        licenseId: source.license_id ?? null,
+        source,
+        jobType: 'sync',
+        appOrigin: effectiveOrigin,
+      });
+      await env.DB.prepare(
+        `UPDATE repost_sources SET last_checked_at = ?, last_error = NULL, updated_at = ? WHERE id = ?`
+      )
+        .bind(nowIso, nowIso, source.id)
+        .run();
+      return { ok: true, dispatched: true, jobId: dispatch.jobId, foundCount: 0, engineUsed: true };
+    } catch (err) {
+      await env.DB.prepare(
+        `UPDATE repost_sources SET last_checked_at = ?, last_error = ?, updated_at = ? WHERE id = ?`
+      )
+        .bind(nowIso, err.message, nowIso, source.id)
+        .run();
+      throw err;
+    }
+  }
+
+  let listData;
+  try {
+    listData = await fetchSourceVideoList(env, source, engineConfig);
+  } catch (err) {
+    await env.DB.prepare(
+      `UPDATE repost_sources SET last_checked_at = ?, last_error = ?, updated_at = ? WHERE id = ?`
+    )
+      .bind(nowIso, err.message, nowIso, source.id)
+      .run();
+    throw err;
+  }
+
+  const res = await upsertRepostQueueItems(env, source, listData);
+  return { ...res, engineUsed: Boolean(engineConfig?.configured) };
 }
 
 export function cleanCaptionText(raw) {
@@ -428,8 +694,8 @@ export async function executeRepostItem(env, source, page, item) {
   const licenseId = source.license_id ?? null;
 
   const engineConfig = await getRepostEngineConfig(env, licenseId);
-  if (!engineConfig?.configured || !engineConfig.engineUrl) {
-    const msg = 'Repost Engine URL is not configured yet. Connect your free Repost Engine in the Repost tab.';
+  if (engineConfig.runnerMode !== 'http' || !engineConfig.engineUrl) {
+    const msg = 'Repost HTTP Engine URL is not configured.';
     await env.DB.batch([
       env.DB.prepare(`UPDATE repost_queue SET status = 'queued', claimed_at = NULL, error = ? WHERE id = ?`).bind(msg, item.id),
       env.DB.prepare(`UPDATE repost_sources SET last_error = ?, updated_at = ? WHERE id = ?`).bind(msg, nowIso, source.id),
@@ -452,7 +718,6 @@ export async function executeRepostItem(env, source, page, item) {
     throw err;
   }
 
-  // Step 1: Download watermark-free MP4 from the user's free Repost Engine
   const dlHeaders = { 'Content-Type': 'application/json' };
   if (engineConfig.engineSecret) {
     dlHeaders.Authorization = `Bearer ${engineConfig.engineSecret}`;
@@ -498,7 +763,6 @@ export async function executeRepostItem(env, source, page, item) {
     });
   }
 
-  // Step 2: Upload through the target Facebook Page's assigned Upload Server (or direct)
   const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || '').trim();
   const resolvedEncryptedSecret = page.pool_relay_url
     ? page.pool_encrypted_relay_secret || ''
@@ -523,50 +787,59 @@ export async function executeRepostItem(env, source, page, item) {
       uploadRelaySecret,
     });
 
-    const postedAt = new Date().toISOString();
-    await env.DB.batch([
-      env.DB.prepare(
-        `UPDATE repost_queue SET status = 'posted', fb_post_id = ?, posted_at = ?, error = NULL WHERE id = ?`
-      ).bind(fbPostId, postedAt, item.id),
-      env.DB.prepare(
-        `UPDATE repost_sources
-         SET posted_count = posted_count + 1, last_posted_at = ?, last_error = NULL, updated_at = ?
-         WHERE id = ?`
-      ).bind(postedAt, postedAt, source.id),
-      prepareEventStmt(env.DB, {
-        pageId: page.id,
-        licenseId,
-        level: 'info',
-        eventType: 'repost_published',
-        message: `Reposted "${source.name}" (${item.title || item.video_id}) -> FB ${fbPostId}`,
-        details: { sourceId: source.id, videoId: item.video_id, fbPostId },
-      }),
-    ]);
-
+    await markRepostItemSuccess(env, source, page, item, fbPostId);
     return { status: 'posted', fbPostId, videoId: item.video_id, title: item.title };
   } catch (postErr) {
     const fbInfo = postErr.fbInfo || classifyFacebookError(postErr.status || 0, null, postErr.message);
     if (fbInfo.nonRetriable) {
-      const errAt = new Date().toISOString();
-      await env.DB.batch([
-        env.DB.prepare(`UPDATE repost_queue SET status = 'failed', error = ? WHERE id = ?`).bind(fbInfo.message, item.id),
-        env.DB.prepare(`UPDATE repost_sources SET status = 'needs_attention', last_error = ?, updated_at = ? WHERE id = ?`).bind(
-          fbInfo.message,
-          errAt,
-          source.id
-        ),
-        prepareEventStmt(env.DB, {
-          pageId: page.id,
-          licenseId,
-          level: 'error',
-          eventType: 'repost_fb_error',
-          message: `Repost failed for "${source.name}": ${fbInfo.message}`,
-        }),
-      ]);
+      await markRepostItemNonRetriable(env, source, page, item, fbInfo.message);
       return { status: 'failed', error: fbInfo.message };
     }
     return handleRepostFailure(env, source, item, { message: fbInfo.message, retriable: true });
   }
+}
+
+async function markRepostItemSuccess(env, source, page, item, fbPostId) {
+  const postedAt = new Date().toISOString();
+  const licenseId = source.license_id ?? null;
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE repost_queue SET status = 'posted', fb_post_id = ?, posted_at = ?, error = NULL WHERE id = ?`
+    ).bind(String(fbPostId || ''), postedAt, item.id),
+    env.DB.prepare(
+      `UPDATE repost_sources
+       SET posted_count = posted_count + 1, last_posted_at = ?, last_error = NULL, updated_at = ?
+       WHERE id = ?`
+    ).bind(postedAt, postedAt, source.id),
+    prepareEventStmt(env.DB, {
+      pageId: page.id,
+      licenseId,
+      level: 'info',
+      eventType: 'repost_published',
+      message: `Reposted "${source.name}" (${item.title || item.video_id}) -> FB ${fbPostId}`,
+      details: { sourceId: source.id, videoId: item.video_id, fbPostId },
+    }),
+  ]);
+}
+
+async function markRepostItemNonRetriable(env, source, page, item, message) {
+  const errAt = new Date().toISOString();
+  const licenseId = source.license_id ?? null;
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE repost_queue SET status = 'failed', error = ? WHERE id = ?`).bind(message, item.id),
+    env.DB.prepare(`UPDATE repost_sources SET status = 'needs_attention', last_error = ?, updated_at = ? WHERE id = ?`).bind(
+      message,
+      errAt,
+      source.id
+    ),
+    prepareEventStmt(env.DB, {
+      pageId: page.id,
+      licenseId,
+      level: 'error',
+      eventType: 'repost_fb_error',
+      message: `Repost failed for "${source.name}": ${message}`,
+    }),
+  ]);
 }
 
 async function handleRepostFailure(env, source, item, { message, retriable }) {
@@ -614,6 +887,182 @@ async function handleRepostFailure(env, source, item, { message, retriable }) {
   return { status: 'failed', error: message };
 }
 
+async function authenticateRunnerToken(request, env, requestedJobId = '') {
+  if (!env.SESSION_SECRET) return null;
+  const authHeader = String(request.headers.get('authorization') || '').trim();
+  const token = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return null;
+  const payload = await verifyToken(token, env.SESSION_SECRET);
+  if (!payload || payload.typ !== 'repost_job' || !payload.jobUuid || !payload.nonce) return null;
+  if (requestedJobId && payload.jobUuid !== requestedJobId) return null;
+  const nonceHash = await sha256Hex(payload.nonce);
+  return { jobUuid: payload.jobUuid, nonceHash };
+}
+
+export async function claimGithubRepostJob(request, env, body) {
+  const auth = await authenticateRunnerToken(request, env, body?.job_id);
+  if (!auth) {
+    return { error: 'Unauthorized runner token', status: 401 };
+  }
+
+  const nowIso = new Date().toISOString();
+  const claimRes = await env.DB.prepare(
+    `UPDATE repost_jobs
+     SET status = 'claimed', claimed_at = ?
+     WHERE job_uuid = ? AND nonce_hash = ? AND status = 'dispatched' AND expires_at > ?`
+  )
+    .bind(nowIso, auth.jobUuid, auth.nonceHash, nowIso)
+    .run();
+
+  if ((claimRes.meta?.changes || 0) !== 1) {
+    return { error: 'Job already claimed, invalid, or expired', status: 409 };
+  }
+
+  const job = await env.DB.prepare(`SELECT * FROM repost_jobs WHERE job_uuid = ?`).bind(auth.jobUuid).first();
+  if (!job) return { error: 'Job not found', status: 404 };
+
+  const source = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(job.source_id).first();
+  if (!source) return { error: 'Repost source not found', status: 404 };
+
+  if (job.job_type === 'sync') {
+    return {
+      ok: true,
+      job_id: job.job_uuid,
+      job_type: 'sync',
+      source: {
+        id: source.id,
+        name: source.name,
+        platform: source.platform,
+        source_url: source.source_url,
+        sort_order: source.sort_order,
+        max_duration_sec: source.max_duration_sec,
+      },
+    };
+  }
+
+  const item = await env.DB.prepare(`SELECT * FROM repost_queue WHERE id = ?`).bind(job.queue_item_id).first();
+  if (!item) return { error: 'Queued video not found', status: 404 };
+
+  const page = await env.DB.prepare(
+    `SELECT p.*,
+            us.relay_url AS pool_relay_url,
+            us.encrypted_relay_secret AS pool_encrypted_relay_secret
+     FROM pages p
+     LEFT JOIN upload_servers us
+       ON us.id = p.upload_server_id
+      AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
+     WHERE p.id = ?`
+  )
+    .bind(source.page_id)
+    .first();
+  if (!page) return { error: 'Target Facebook Page not found', status: 404 };
+
+  const pageToken = await decryptText(page.encrypted_page_token, env.ENCRYPTION_KEY);
+  const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || '').trim();
+  const resolvedEncryptedSecret = page.pool_relay_url
+    ? page.pool_encrypted_relay_secret || ''
+    : page.encrypted_relay_secret || '';
+  let uploadRelaySecret = '';
+  if (resolvedRelayUrl && resolvedEncryptedSecret) {
+    uploadRelaySecret = await decryptText(resolvedEncryptedSecret, env.ENCRYPTION_KEY).catch(() => '');
+  }
+
+  return {
+    ok: true,
+    job_id: job.job_uuid,
+    job_type: 'repost',
+    graph_version: env.GRAPH_VERSION || 'v21.0',
+    source: {
+      id: source.id,
+      name: source.name,
+      max_duration_sec: source.max_duration_sec,
+      caption_mode: source.caption_mode,
+      custom_caption: source.custom_caption,
+    },
+    item: {
+      id: item.id,
+      video_id: item.video_id,
+      video_url: item.video_url,
+      title: item.title,
+    },
+    page: {
+      id: page.id,
+      fb_page_id: page.fb_page_id,
+      page_token: pageToken,
+      upload_relay_url: resolvedRelayUrl,
+      upload_relay_secret: uploadRelaySecret,
+    },
+  };
+}
+
+export async function completeGithubRepostJob(request, env, body) {
+  const auth = await authenticateRunnerToken(request, env, body?.job_id);
+  if (!auth) {
+    return { error: 'Unauthorized runner token', status: 401 };
+  }
+
+  const job = await env.DB.prepare(
+    `SELECT * FROM repost_jobs WHERE job_uuid = ? AND nonce_hash = ? AND status = 'claimed'`
+  )
+    .bind(auth.jobUuid, auth.nonceHash)
+    .first();
+  if (!job) {
+    return { error: 'Claimed job not found or already completed', status: 409 };
+  }
+
+  const nowIso = new Date().toISOString();
+  const ok = Boolean(body?.ok);
+  const finalJobStatus = ok ? 'completed' : 'failed';
+
+  const jobUpdate = await env.DB.prepare(
+    `UPDATE repost_jobs SET status = ?, error = ?, finished_at = ? WHERE id = ? AND status = 'claimed'`
+  )
+    .bind(finalJobStatus, ok ? null : String(body?.error || 'Runner error').slice(0, 1000), nowIso, job.id)
+    .run();
+
+  if ((jobUpdate.meta?.changes || 0) !== 1) {
+    return { error: 'Job already finalized', status: 409 };
+  }
+
+  const source = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(job.source_id).first();
+  if (!source) return { ok: true };
+
+  if (job.job_type === 'sync') {
+    if (ok) {
+      await upsertRepostQueueItems(env, source, {
+        channelTitle: body?.channelTitle || '',
+        items: Array.isArray(body?.items) ? body.items : [],
+      });
+    } else {
+      await env.DB.prepare(
+        `UPDATE repost_sources SET last_checked_at = ?, last_error = ?, updated_at = ? WHERE id = ?`
+      )
+        .bind(nowIso, String(body?.error || 'Sync failed').slice(0, 1000), nowIso, source.id)
+        .run();
+    }
+    return { ok: true };
+  }
+
+  if (job.job_type === 'repost') {
+    const item = await env.DB.prepare(`SELECT * FROM repost_queue WHERE id = ?`).bind(job.queue_item_id).first();
+    if (!item) return { ok: true };
+    const page = { id: source.page_id };
+
+    if (ok) {
+      await markRepostItemSuccess(env, source, page, item, body?.fb_post_id || '');
+    } else {
+      const msg = String(body?.error || 'Repost failed').slice(0, 1000);
+      if (body?.non_retriable) {
+        await markRepostItemNonRetriable(env, source, page, item, msg);
+      } else {
+        await handleRepostFailure(env, source, item, { message: msg, retriable: true });
+      }
+    }
+  }
+
+  return { ok: true };
+}
+
 function isLicenseRunnable(row, nowMs) {
   if (row.license_id == null) return true;
   if (row.license_status !== 'active') return false;
@@ -631,14 +1080,19 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
   const nowIso = new Date(nowMs).toISOString();
   const stuckCutoffIso = new Date(nowMs - 12 * 60_000).toISOString();
 
-  // Reset stuck 'posting' repost items older than 12 minutes
-  await env.DB.prepare(
-    `UPDATE repost_queue
-     SET status = 'queued', claimed_at = NULL, error = 'Reset after timeout'
-     WHERE status = 'posting' AND claimed_at IS NOT NULL AND claimed_at < ?`
-  )
-    .bind(stuckCutoffIso)
-    .run();
+  // Reset stuck 'posting' repost items and expired runner jobs older than 12-15 minutes
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE repost_queue
+       SET status = 'queued', claimed_at = NULL, error = 'Reset after timeout'
+       WHERE status = 'posting' AND claimed_at IS NOT NULL AND claimed_at < ?`
+    ).bind(stuckCutoffIso),
+    env.DB.prepare(
+      `UPDATE repost_jobs
+       SET status = 'failed', error = 'Job expired before completion', finished_at = ?
+       WHERE status IN ('dispatched', 'claimed') AND expires_at < ?`
+    ).bind(nowIso, nowIso),
+  ]);
 
   const sourcesRes = await env.DB.prepare(
     `SELECT rs.*,
@@ -648,7 +1102,8 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
             us.relay_url AS pool_relay_url, us.encrypted_relay_secret AS pool_encrypted_relay_secret,
             a.status AS account_status,
             l.status AS license_status, l.expires_at AS license_expires_at, l.global_pause AS license_global_pause,
-            (SELECT COUNT(*) FROM repost_queue rq WHERE rq.source_id = rs.id AND rq.status = 'queued') AS queued_count
+            (SELECT COUNT(*) FROM repost_queue rq WHERE rq.source_id = rs.id AND rq.status = 'queued') AS queued_count,
+            (SELECT COUNT(*) FROM repost_jobs rj WHERE rj.source_id = rs.id AND rj.job_type = 'sync' AND rj.status IN ('dispatched', 'claimed')) AS pending_sync_jobs
      FROM repost_sources rs
      JOIN pages p ON p.id = rs.page_id
      JOIN accounts a ON a.id = p.account_id
@@ -664,10 +1119,12 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
   );
   if (activeSources.length === 0) return;
 
-  // Auto-sync at most 1 source per tick if queue is low (<2) or >6h stale
+  // Auto-sync at most 1 source per tick if queue is low (<2) or >6h stale (skip if sync job already active)
   const staleCheckIso = new Date(nowMs - 6 * 3600_000).toISOString();
   const syncTarget = activeSources.find(
-    (s) => Number(s.queued_count || 0) < 2 || !s.last_checked_at || s.last_checked_at < staleCheckIso
+    (s) =>
+      Number(s.pending_sync_jobs || 0) === 0 &&
+      (Number(s.queued_count || 0) < 2 || !s.last_checked_at || s.last_checked_at < staleCheckIso)
   );
   if (syncTarget) {
     await syncRepostSource(env, syncTarget).catch(() => null);
@@ -675,19 +1132,17 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
 
   // Dispatch at most 1 due repost video per cron tick
   for (const src of activeSources) {
-    // Enforce daily cap
     const dayStartUtc = new Date(nowMs - 24 * 3600_000).toISOString();
     const todayCountRow = await env.DB.prepare(
       `SELECT COUNT(*) AS cnt FROM repost_queue
-       WHERE source_id = ? AND status IN ('posted', 'posting') AND posted_at >= ?`
+       WHERE source_id = ? AND status IN ('posted', 'posting') AND (posted_at >= ? OR claimed_at >= ?)`
     )
-      .bind(src.id, dayStartUtc)
+      .bind(src.id, dayStartUtc, dayStartUtc)
       .first();
     if (Number(todayCountRow?.cnt || 0) >= Math.max(1, Number(src.daily_cap || 3))) {
       continue;
     }
 
-    // Check due backoff retry item first
     let nextItem = await env.DB.prepare(
       `SELECT * FROM repost_queue
        WHERE source_id = ?
@@ -758,6 +1213,29 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
       await env.DB.prepare(`UPDATE repost_sources SET last_slot_key = ? WHERE id = ?`)
         .bind(slotKeyToMark, src.id)
         .run();
+    }
+
+    const engineConfig = await getRepostEngineConfig(env, src.license_id ?? null);
+    if (engineConfig.runnerMode === 'github') {
+      try {
+        await dispatchGithubRepostJob(env, {
+          licenseId: src.license_id ?? null,
+          source: src,
+          queueItem: nextItem,
+          jobType: 'repost',
+          appOrigin: engineConfig.appOrigin,
+        });
+      } catch (dispErr) {
+        await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE repost_queue SET status = 'queued', claimed_at = NULL, error = ? WHERE id = ?`
+          ).bind(dispErr.message, nextItem.id),
+          env.DB.prepare(
+            `UPDATE repost_sources SET last_error = ?, updated_at = ? WHERE id = ?`
+          ).bind(dispErr.message, nowIso, src.id),
+        ]);
+      }
+      break;
     }
 
     const pageProxy = {

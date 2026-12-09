@@ -100,8 +100,22 @@ const state = {
     testResult: null,
   },
   serverTestResults: {},
-  repostEngine: { configured: false, engine_url: '', has_secret: false, updated_at: null },
+  repostEngine: {
+    configured: false,
+    runner_mode: 'github',
+    engine_url: '',
+    has_secret: false,
+    github_repo: '',
+    github_branch: 'main',
+    has_github_token: false,
+    updated_at: null,
+  },
   repostEngineForm: {
+    runner_mode: 'github',
+    github_repo: '',
+    github_branch: 'main',
+    github_token: '',
+    clear_github_token: false,
     engine_url: '',
     engine_secret: '',
     clear_secret: false,
@@ -226,10 +240,43 @@ async function loadAllData() {
   }
 }
 
+let repostCloudRefreshTimer = null;
+
+function scheduleRepostCloudRefresh() {
+  if (repostCloudRefreshTimer) clearTimeout(repostCloudRefreshTimer);
+  repostCloudRefreshTimer = setTimeout(() => {
+    repostCloudRefreshTimer = null;
+    if (state.authenticated && state.tab === 'repost') {
+      loadRepostSources().then(() => render()).catch(() => {});
+    }
+  }, 25000);
+}
+
 async function loadRepostSources() {
   const res = await api('/api/repost/sources');
-  state.repostEngine = res.engine || { configured: false, engine_url: '', has_secret: false, updated_at: null };
+  state.repostEngine = res.engine || {
+    configured: false,
+    runner_mode: 'github',
+    engine_url: '',
+    has_secret: false,
+    github_repo: '',
+    github_branch: 'main',
+    has_github_token: false,
+    updated_at: null,
+  };
   state.repostSources = res.sources || [];
+  if (state.repostEngine.runner_mode) {
+    state.repostEngineForm.runner_mode = state.repostEngine.runner_mode;
+  }
+  if (!state.repostEngineForm.github_repo && state.repostEngine.github_repo) {
+    state.repostEngineForm.github_repo = state.repostEngine.github_repo;
+  }
+  if (
+    (!state.repostEngineForm.github_branch || state.repostEngineForm.github_branch === 'main') &&
+    state.repostEngine.github_branch
+  ) {
+    state.repostEngineForm.github_branch = state.repostEngine.github_branch;
+  }
   if (!state.repostEngineForm.engine_url && state.repostEngine.engine_url) {
     state.repostEngineForm.engine_url = state.repostEngine.engine_url;
   }
@@ -439,12 +486,21 @@ function resetServerForm() {
 }
 
 function syncRepostEngineFormInputs() {
+  const ghRepoEl = document.getElementById('repostGithubRepoInput');
+  if (ghRepoEl) {
+    state.repostEngineForm.github_repo = ghRepoEl.value;
+    state.repostEngineForm.github_branch = document.getElementById('repostGithubBranchInput')?.value ?? 'main';
+    state.repostEngineForm.github_token = document.getElementById('repostGithubTokenInput')?.value ?? '';
+    const clearGhCb = document.getElementById('repostClearGithubTokenCb');
+    if (clearGhCb) state.repostEngineForm.clear_github_token = Boolean(clearGhCb.checked);
+  }
   const urlEl = document.getElementById('repostEngineUrlInput');
-  if (!urlEl) return;
-  state.repostEngineForm.engine_url = urlEl.value;
-  state.repostEngineForm.engine_secret = document.getElementById('repostEngineSecretInput')?.value ?? '';
-  const clearCb = document.getElementById('repostClearSecretCb');
-  if (clearCb) state.repostEngineForm.clear_secret = Boolean(clearCb.checked);
+  if (urlEl) {
+    state.repostEngineForm.engine_url = urlEl.value;
+    state.repostEngineForm.engine_secret = document.getElementById('repostEngineSecretInput')?.value ?? '';
+    const clearCb = document.getElementById('repostClearSecretCb');
+    if (clearCb) state.repostEngineForm.clear_secret = Boolean(clearCb.checked);
+  }
 }
 
 function syncRepostFormInputs() {
@@ -1137,8 +1193,32 @@ function bindEvents() {
     state.dashboard = { globalPause: false, ownerGlobalPause: false, pages: [], accounts: [], uploadServers: [], sparklines: null, needsAttentionCount: 0 };
     resetServerForm();
     state.serverTestResults = {};
-    state.repostEngine = { configured: false, engine_url: '', has_secret: false, updated_at: null };
-    state.repostEngineForm = { engine_url: '', engine_secret: '', clear_secret: false, error: '', testResult: null };
+    if (repostCloudRefreshTimer) {
+      clearTimeout(repostCloudRefreshTimer);
+      repostCloudRefreshTimer = null;
+    }
+    state.repostEngine = {
+      configured: false,
+      runner_mode: 'github',
+      engine_url: '',
+      has_secret: false,
+      github_repo: '',
+      github_branch: 'main',
+      has_github_token: false,
+      updated_at: null,
+    };
+    state.repostEngineForm = {
+      runner_mode: 'github',
+      github_repo: '',
+      github_branch: 'main',
+      github_token: '',
+      clear_github_token: false,
+      engine_url: '',
+      engine_secret: '',
+      clear_secret: false,
+      error: '',
+      testResult: null,
+    };
     state.repostSources = [];
     resetRepostForm();
     state.tab = 'dashboard';
@@ -1431,6 +1511,12 @@ function bindEvents() {
         switchTab('servers');
       } else if (action === 'go-accounts-from-repost') {
         switchTab('accounts');
+      } else if (action === 'set-repost-engine-mode') {
+        syncRepostEngineFormInputs();
+        state.repostEngineForm.runner_mode = el.dataset.val === 'http' ? 'http' : 'github';
+        state.repostEngineForm.error = '';
+        state.repostEngineForm.testResult = null;
+        render();
       } else if (action === 'set-repost-period') {
         syncRepostFormInputs();
         state.repostForm.newSlotPeriod = el.dataset.val === 'AM' ? 'AM' : 'PM';
@@ -1490,7 +1576,12 @@ function bindEvents() {
         try {
           const res = await api(`/api/repost/sources/${id}/sync`, { method: 'POST', body: '{}' });
           await loadRepostSources();
-          showToast(t('repostSyncDoneToast', { n: res.inserted || 0 }));
+          if (res?.dispatched) {
+            showToast(t('repostCloudSyncToast'));
+            scheduleRepostCloudRefresh();
+          } else {
+            showToast(t('repostSyncDoneToast', { n: res?.foundCount ?? res?.inserted ?? 0 }));
+          }
         } catch (err) {
           showToast(err.message);
         } finally {
@@ -1557,7 +1648,12 @@ function bindEvents() {
             try {
               const res = await api(`/api/repost/sources/${id}/post-now`, { method: 'POST', body: '{}' });
               await loadRepostSources();
-              showToast(res.status === 'posted' ? `${t('slot_posted')} (${res.title || ''})` : res.error || res.status);
+              if (res?.status === 'dispatched') {
+                showToast(t('repostCloudPostToast'));
+                scheduleRepostCloudRefresh();
+              } else {
+                showToast(res.status === 'posted' ? `${t('slot_posted')} (${res.title || ''})` : res.error || res.status);
+              }
             } finally {
               state.busy.delete(`repost-post:${id}`);
               render();
@@ -1977,22 +2073,38 @@ function bindEvents() {
   // Repost Engine & Source Form Handlers
   document.getElementById('testRepostEngineBtn')?.addEventListener('click', async () => {
     syncRepostEngineFormInputs();
+    const ef = state.repostEngineForm;
+    const mode = ef.runner_mode === 'http' ? 'http' : 'github';
     state.busy.add('test-repost-engine');
-    state.repostEngineForm.error = '';
-    state.repostEngineForm.testResult = null;
+    ef.error = '';
+    ef.testResult = null;
     render();
     try {
+      const payload =
+        mode === 'github'
+          ? {
+              runner_mode: 'github',
+              github_repo: (ef.github_repo || '').trim(),
+              github_branch: (ef.github_branch || 'main').trim() || 'main',
+              github_token: (ef.github_token || '').trim(),
+              clear_github_token: Boolean(ef.clear_github_token),
+            }
+          : {
+              runner_mode: 'http',
+              engine_url: (ef.engine_url || '').trim(),
+              engine_secret: (ef.engine_secret || '').trim(),
+              clear_secret: Boolean(ef.clear_secret),
+            };
       const res = await api('/api/repost/engine/test', {
         method: 'POST',
-        body: JSON.stringify({
-          engine_url: (state.repostEngineForm.engine_url || '').trim(),
-          engine_secret: (state.repostEngineForm.engine_secret || '').trim(),
-          clear_secret: Boolean(state.repostEngineForm.clear_secret),
-        }),
+        body: JSON.stringify(payload),
       });
       state.repostEngineForm.testResult = {
         ok: Boolean(res?.ok),
-        message: t('repostEngineTestOk', { version: res?.ytdlpVersion || 'yt-dlp' }),
+        message:
+          res?.runnerMode === 'github' || res?.mode === 'github'
+            ? t('repostGithubTestOk', { repo: res.repo || ef.github_repo || '' })
+            : t('repostEngineTestOk', { version: res?.ytdlpVersion || 'yt-dlp' }),
       };
     } catch (err) {
       state.repostEngineForm.testResult = { ok: false, message: err.message };
@@ -2005,20 +2117,39 @@ function bindEvents() {
   document.getElementById('repostEngineForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     syncRepostEngineFormInputs();
+    const ef = state.repostEngineForm;
+    const mode = ef.runner_mode === 'http' ? 'http' : 'github';
     state.busy.add('save-repost-engine');
-    state.repostEngineForm.error = '';
-    state.repostEngineForm.testResult = null;
+    ef.error = '';
+    ef.testResult = null;
     render();
     try {
+      const payload =
+        mode === 'github'
+          ? {
+              runner_mode: 'github',
+              github_repo: (ef.github_repo || '').trim(),
+              github_branch: (ef.github_branch || 'main').trim() || 'main',
+              github_token: (ef.github_token || '').trim(),
+              clear_github_token: Boolean(ef.clear_github_token),
+            }
+          : {
+              runner_mode: 'http',
+              engine_url: (ef.engine_url || '').trim(),
+              engine_secret: (ef.engine_secret || '').trim(),
+              clear_secret: Boolean(ef.clear_secret),
+            };
       const res = await api('/api/repost/engine', {
         method: 'PUT',
-        body: JSON.stringify({
-          engine_url: (state.repostEngineForm.engine_url || '').trim(),
-          engine_secret: (state.repostEngineForm.engine_secret || '').trim(),
-          clear_secret: Boolean(state.repostEngineForm.clear_secret),
-        }),
+        body: JSON.stringify(payload),
       });
       state.repostEngine = res;
+      state.repostEngineForm.runner_mode = res.runner_mode || mode;
+      state.repostEngineForm.github_repo = res.github_repo || '';
+      state.repostEngineForm.github_branch = res.github_branch || 'main';
+      state.repostEngineForm.engine_url = res.engine_url || '';
+      state.repostEngineForm.github_token = '';
+      state.repostEngineForm.clear_github_token = false;
       state.repostEngineForm.engine_secret = '';
       state.repostEngineForm.clear_secret = false;
       showToast(t('repostEngineSavedToast'));
@@ -2074,20 +2205,26 @@ function bindEvents() {
         daily_cap: Number(rf.daily_cap ?? 3),
         status: rf.status || 'active',
       };
+      let saveRes = null;
       if (editingId) {
-        await api(`/api/repost/sources/${editingId}`, {
+        saveRes = await api(`/api/repost/sources/${editingId}`, {
           method: 'PATCH',
           body: JSON.stringify(payload),
         });
       } else {
-        await api('/api/repost/sources', {
+        saveRes = await api('/api/repost/sources', {
           method: 'POST',
           body: JSON.stringify(payload),
         });
       }
       resetRepostForm();
       await loadRepostSources();
-      showToast(t(editingId ? 'repostUpdatedToast' : 'repostAddedToast'));
+      if (saveRes?.sync?.dispatched) {
+        showToast(t('repostCloudSyncToast'));
+        scheduleRepostCloudRefresh();
+      } else {
+        showToast(t(editingId ? 'repostUpdatedToast' : 'repostAddedToast'));
+      }
     } catch (err) {
       state.repostForm.error = err.message;
     } finally {

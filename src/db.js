@@ -196,6 +196,22 @@ async function initSchema(db) {
       FOREIGN KEY (source_id) REFERENCES repost_sources(id) ON DELETE CASCADE,
       FOREIGN KEY (page_id) REFERENCES pages(id) ON DELETE CASCADE
     )`,
+    `CREATE TABLE IF NOT EXISTS repost_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      job_uuid TEXT NOT NULL UNIQUE,
+      license_id INTEGER,
+      source_id INTEGER NOT NULL,
+      queue_item_id INTEGER,
+      job_type TEXT NOT NULL,
+      nonce_hash TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'dispatched',
+      error TEXT,
+      expires_at TEXT NOT NULL,
+      claimed_at TEXT,
+      finished_at TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (source_id) REFERENCES repost_sources(id) ON DELETE CASCADE
+    )`,
     `CREATE INDEX IF NOT EXISTS idx_pages_status ON pages(status)`,
     `CREATE INDEX IF NOT EXISTS idx_plan_page_date ON plan(page_id, local_date)`,
     `CREATE INDEX IF NOT EXISTS idx_plan_status_utc ON plan(status, planned_utc)`,
@@ -208,16 +224,19 @@ async function initSchema(db) {
     `CREATE INDEX IF NOT EXISTS idx_repost_sources_license ON repost_sources(license_id, status)`,
     `CREATE INDEX IF NOT EXISTS idx_repost_queue_source ON repost_queue(source_id, status, sort_rank)`,
     `CREATE INDEX IF NOT EXISTS idx_repost_queue_license ON repost_queue(license_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_repost_jobs_uuid ON repost_jobs(job_uuid, status)`,
+    `CREATE INDEX IF NOT EXISTS idx_repost_jobs_source ON repost_jobs(source_id, status)`,
     `INSERT OR IGNORE INTO settings (key, value) VALUES ('global_pause', '0')`,
   ];
 
   await db.batch(statements.map((sql) => db.prepare(sql)));
 
   // Guarded additive column migrations for existing deployments
-  const [accCols, pageCols, eventCols] = await db.batch([
+  const [accCols, pageCols, eventCols, repostSetCols] = await db.batch([
     db.prepare(`PRAGMA table_info(accounts)`),
     db.prepare(`PRAGMA table_info(pages)`),
     db.prepare(`PRAGMA table_info(events)`),
+    db.prepare(`PRAGMA table_info(repost_settings)`),
   ]);
 
   const alterStmts = [];
@@ -252,6 +271,21 @@ async function initSchema(db) {
   }
   if (!hasCol(eventCols, 'license_id')) {
     alterStmts.push(`ALTER TABLE events ADD COLUMN license_id INTEGER`);
+  }
+  if (!hasCol(repostSetCols, 'runner_mode')) {
+    alterStmts.push(`ALTER TABLE repost_settings ADD COLUMN runner_mode TEXT NOT NULL DEFAULT 'github'`);
+  }
+  if (!hasCol(repostSetCols, 'github_repo')) {
+    alterStmts.push(`ALTER TABLE repost_settings ADD COLUMN github_repo TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!hasCol(repostSetCols, 'github_branch')) {
+    alterStmts.push(`ALTER TABLE repost_settings ADD COLUMN github_branch TEXT NOT NULL DEFAULT 'main'`);
+  }
+  if (!hasCol(repostSetCols, 'encrypted_github_token')) {
+    alterStmts.push(`ALTER TABLE repost_settings ADD COLUMN encrypted_github_token TEXT`);
+  }
+  if (!hasCol(repostSetCols, 'app_origin')) {
+    alterStmts.push(`ALTER TABLE repost_settings ADD COLUMN app_origin TEXT NOT NULL DEFAULT ''`);
   }
 
   for (const sql of alterStmts) {

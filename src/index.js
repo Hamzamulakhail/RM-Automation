@@ -21,12 +21,18 @@ import {
   validateRelayUrl,
 } from './facebook.js';
 import {
+  claimGithubRepostJob,
+  completeGithubRepostJob,
   detectRepostPlatform,
+  dispatchGithubRepostJob,
   executeRepostItem,
   getRepostEngineConfig,
   scopeKeyForLicense,
   syncRepostSource,
+  testGithubRunner,
   testRepostEngine,
+  validateGithubBranch,
+  validateGithubRepo,
   validateRepostSourceUrl,
 } from './repost.js';
 import {
@@ -2097,14 +2103,32 @@ function deriveRepostSourceName(rawUrl, providedName) {
   }
 }
 
+function derivePublicOrigin(request) {
+  try {
+    const u = new URL(request.url);
+    return u.protocol === 'https:' ? u.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+function formatEnginePublicView(cfg) {
+  return {
+    configured: cfg.configured,
+    runner_mode: cfg.runnerMode || 'github',
+    engine_url: cfg.engineUrl || '',
+    has_secret: Boolean(cfg.hasSecret),
+    github_repo: cfg.githubRepo || '',
+    github_branch: cfg.githubBranch || 'main',
+    has_github_token: Boolean(cfg.hasGithubToken),
+    app_origin: cfg.appOrigin || '',
+    updated_at: cfg.updatedAt || null,
+  };
+}
+
 async function handleGetRepostEngine(env, auth) {
   const cfg = await getRepostEngineConfig(env, auth.licenseId);
-  return jsonResponse({
-    configured: cfg.configured,
-    engine_url: cfg.engineUrl,
-    has_secret: cfg.hasSecret,
-    updated_at: cfg.updatedAt,
-  });
+  return jsonResponse(formatEnginePublicView(cfg));
 }
 
 async function handleSaveRepostEngine(request, env, auth) {
@@ -2113,22 +2137,30 @@ async function handleSaveRepostEngine(request, env, auth) {
 
   const scopeKey = scopeKeyForLicense(auth.licenseId);
   const existing = await env.DB.prepare(
-    `SELECT engine_url, encrypted_engine_secret FROM repost_settings WHERE scope_key = ?`
+    `SELECT runner_mode, engine_url, encrypted_engine_secret,
+            github_repo, github_branch, encrypted_github_token, app_origin
+     FROM repost_settings WHERE scope_key = ?`
   )
     .bind(scopeKey)
     .first();
 
-  let engineUrl = '';
+  const runnerMode = body.runner_mode === 'http' ? 'http' : 'github';
+  let engineUrl = String(existing?.engine_url || '').trim();
+  let githubRepo = String(existing?.github_repo || '').trim();
+  let githubBranch = String(existing?.github_branch || 'main').trim() || 'main';
+
   try {
-    engineUrl = validateRelayUrl(body.engine_url || '');
+    if (Object.prototype.hasOwnProperty.call(body, 'engine_url')) {
+      engineUrl = validateRelayUrl(body.engine_url || '').replace(/\/+$/, '');
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'github_repo')) {
+      githubRepo = validateGithubRepo(body.github_repo || '');
+    }
+    if (Object.prototype.hasOwnProperty.call(body, 'github_branch')) {
+      githubBranch = validateGithubBranch(body.github_branch || 'main');
+    }
   } catch (err) {
     return errorResponse(err.message, 400);
-  }
-
-  const nowIso = new Date().toISOString();
-  if (!engineUrl) {
-    await env.DB.prepare(`DELETE FROM repost_settings WHERE scope_key = ?`).bind(scopeKey).run();
-    return jsonResponse({ configured: false, engine_url: '', has_secret: false, updated_at: nowIso });
   }
 
   let encryptedSecret = existing?.encrypted_engine_secret || null;
@@ -2138,41 +2170,93 @@ async function handleSaveRepostEngine(request, env, auth) {
     encryptedSecret = await encryptText(body.engine_secret.trim(), env.ENCRYPTION_KEY);
   }
 
+  let encryptedGithubToken = existing?.encrypted_github_token || null;
+  if (body.clear_github_token === true) {
+    encryptedGithubToken = null;
+  } else if (typeof body.github_token === 'string' && body.github_token.trim()) {
+    encryptedGithubToken = await encryptText(body.github_token.trim(), env.ENCRYPTION_KEY);
+  }
+
+  const nowIso = new Date().toISOString();
+  const appOrigin = derivePublicOrigin(request) || String(existing?.app_origin || '').trim();
+
+  if (!engineUrl && !githubRepo && !encryptedGithubToken) {
+    await env.DB.prepare(`DELETE FROM repost_settings WHERE scope_key = ?`).bind(scopeKey).run();
+    const emptyCfg = await getRepostEngineConfig(env, auth.licenseId);
+    return jsonResponse(formatEnginePublicView(emptyCfg));
+  }
+
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO repost_settings (scope_key, license_id, engine_url, encrypted_engine_secret, updated_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO repost_settings (
+         scope_key, license_id, runner_mode, engine_url, encrypted_engine_secret,
+         github_repo, github_branch, encrypted_github_token, app_origin, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(scope_key) DO UPDATE SET
+         runner_mode = excluded.runner_mode,
          engine_url = excluded.engine_url,
          encrypted_engine_secret = excluded.encrypted_engine_secret,
+         github_repo = excluded.github_repo,
+         github_branch = excluded.github_branch,
+         encrypted_github_token = excluded.encrypted_github_token,
+         app_origin = CASE WHEN excluded.app_origin != '' THEN excluded.app_origin ELSE repost_settings.app_origin END,
          updated_at = excluded.updated_at`
-    ).bind(scopeKey, auth.licenseId, engineUrl.replace(/\/+$/, ''), encryptedSecret, nowIso),
+    ).bind(
+      scopeKey,
+      auth.licenseId,
+      runnerMode,
+      engineUrl,
+      encryptedSecret,
+      githubRepo,
+      githubBranch,
+      encryptedGithubToken,
+      appOrigin,
+      nowIso
+    ),
     prepareEventStmt(env.DB, {
       licenseId: auth.licenseId,
       level: 'info',
       eventType: 'repost_engine_updated',
-      message: `Saved Repost Engine URL (${engineUrl})`,
+      message:
+        runnerMode === 'github'
+          ? `Saved GitHub Cloud Runner (${githubRepo || 'pending'})`
+          : `Saved Repost Engine URL (${engineUrl})`,
     }),
   ]);
 
-  return jsonResponse({
-    configured: true,
-    engine_url: engineUrl.replace(/\/+$/, ''),
-    has_secret: Boolean(encryptedSecret),
-    updated_at: nowIso,
-  });
+  const savedCfg = await getRepostEngineConfig(env, auth.licenseId);
+  return jsonResponse(formatEnginePublicView(savedCfg));
 }
 
 async function handleTestRepostEngine(request, env, auth) {
   const body = (await readJsonBody(request)) || {};
   const saved = await getRepostEngineConfig(env, auth.licenseId);
-  const engineUrl =
-    typeof body.engine_url === 'string' && body.engine_url.trim() ? body.engine_url.trim() : saved.engineUrl;
-  let engineSecret = typeof body.engine_secret === 'string' ? body.engine_secret.trim() : '';
-  if (!engineSecret && body.clear_secret !== true) {
-    engineSecret = saved.engineSecret || '';
-  }
+  const mode = body.runner_mode === 'http' || body.runner_mode === 'github' ? body.runner_mode : saved.runnerMode;
+
   try {
+    if (mode === 'github') {
+      const githubRepo =
+        typeof body.github_repo === 'string' && body.github_repo.trim()
+          ? body.github_repo.trim()
+          : saved.githubRepo;
+      const githubBranch =
+        typeof body.github_branch === 'string' && body.github_branch.trim()
+          ? body.github_branch.trim()
+          : saved.githubBranch || 'main';
+      let githubToken = typeof body.github_token === 'string' ? body.github_token.trim() : '';
+      if (!githubToken && body.clear_github_token !== true) {
+        githubToken = saved.githubToken || '';
+      }
+      const result = await testGithubRunner({ githubRepo, githubBranch, githubToken });
+      return jsonResponse(result);
+    }
+
+    const engineUrl =
+      typeof body.engine_url === 'string' && body.engine_url.trim() ? body.engine_url.trim() : saved.engineUrl;
+    let engineSecret = typeof body.engine_secret === 'string' ? body.engine_secret.trim() : '';
+    if (!engineSecret && body.clear_secret !== true) {
+      engineSecret = saved.engineSecret || '';
+    }
     const result = await testRepostEngine({ engineUrl, engineSecret });
     return jsonResponse(result);
   } catch (err) {
@@ -2241,12 +2325,7 @@ async function handleListRepostSources(env, auth) {
   });
 
   return jsonResponse({
-    engine: {
-      configured: engineCfg.configured,
-      engine_url: engineCfg.engineUrl,
-      has_secret: engineCfg.hasSecret,
-      updated_at: engineCfg.updatedAt,
-    },
+    engine: formatEnginePublicView(engineCfg),
     sources,
   });
 }
@@ -2319,7 +2398,9 @@ async function handleCreateRepostSource(request, env, auth) {
   const created = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(newId).first();
   let syncResult = null;
   if (created) {
-    syncResult = await syncRepostSource(env, created).catch((err) => ({ ok: false, error: err.message }));
+    syncResult = await syncRepostSource(env, created, {
+      appOrigin: derivePublicOrigin(request),
+    }).catch((err) => ({ ok: false, error: err.message }));
   }
 
   await logEvent(env.DB, {
@@ -2438,7 +2519,9 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
   if (needsQueueRebuild) {
     const updated = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(sourceId).first();
     if (updated) {
-      syncResult = await syncRepostSource(env, updated).catch((err) => ({ ok: false, error: err.message }));
+      syncResult = await syncRepostSource(env, updated, {
+        appOrigin: derivePublicOrigin(request),
+      }).catch((err) => ({ ok: false, error: err.message }));
     }
   }
 
@@ -2462,12 +2545,15 @@ async function handleDeleteRepostSource(env, auth, sourceId) {
   return jsonResponse({ ok: true });
 }
 
-async function handleSyncRepostSource(env, auth, sourceId) {
+async function handleSyncRepostSource(request, env, auth, sourceId) {
   const existing = await verifyOwnedRepostSource(env, auth, sourceId);
   if (!existing) return errorResponse('Repost source not found', 404);
 
   try {
-    const res = await syncRepostSource(env, existing);
+    const res = await syncRepostSource(env, existing, {
+      appOrigin: derivePublicOrigin(request),
+      forceCloud: true,
+    });
     return jsonResponse(res);
   } catch (err) {
     return errorResponse(err.message, 400);
@@ -2495,7 +2581,7 @@ async function handleGetRepostQueue(env, auth, sourceId) {
   return jsonResponse({ source: existing, items: itemsRes.results || [] });
 }
 
-async function handleRepostPostNow(env, auth, sourceId) {
+async function handleRepostPostNow(request, env, auth, sourceId) {
   const src = await verifyOwnedRepostSource(env, auth, sourceId);
   if (!src) return errorResponse('Repost source not found', 404);
 
@@ -2518,6 +2604,9 @@ async function handleRepostPostNow(env, auth, sourceId) {
     return errorResponse('Parent Facebook account is not active. Reconnect it first.', 400);
   }
 
+  const appOrigin = derivePublicOrigin(request);
+  const engineCfg = await getRepostEngineConfig(env, auth.licenseId);
+
   let nextItem = await env.DB.prepare(
     `SELECT * FROM repost_queue
      WHERE source_id = ? AND status = 'queued'
@@ -2528,10 +2617,14 @@ async function handleRepostPostNow(env, auth, sourceId) {
     .first();
 
   if (!nextItem) {
+    let syncRes;
     try {
-      await syncRepostSource(env, src);
+      syncRes = await syncRepostSource(env, src, { appOrigin, forceCloud: true });
     } catch (err) {
       return errorResponse(err.message, 400);
+    }
+    if (syncRes?.dispatched) {
+      return jsonResponse({ status: 'dispatched', jobId: syncRes.jobId, jobType: 'sync' });
     }
     nextItem = await env.DB.prepare(
       `SELECT * FROM repost_queue
@@ -2556,6 +2649,32 @@ async function handleRepostPostNow(env, auth, sourceId) {
 
   if ((claim.meta?.changes || 0) !== 1) {
     return errorResponse('Another worker claimed this video. Try again in a moment.', 409);
+  }
+
+  if (engineCfg.runnerMode === 'github') {
+    try {
+      const disp = await dispatchGithubRepostJob(env, {
+        licenseId: auth.licenseId,
+        source: src,
+        queueItem: nextItem,
+        jobType: 'repost',
+        appOrigin,
+      });
+      return jsonResponse({
+        status: 'dispatched',
+        jobId: disp.jobId,
+        jobType: 'repost',
+        videoId: nextItem.video_id,
+        title: nextItem.title,
+      });
+    } catch (err) {
+      await env.DB.prepare(
+        `UPDATE repost_queue SET status = 'queued', claimed_at = NULL, error = ? WHERE id = ?`
+      )
+        .bind(err.message, nextItem.id)
+        .run();
+      return errorResponse(err.message, 400);
+    }
   }
 
   try {
@@ -2642,6 +2761,20 @@ export default {
       }
       if (path === '/auth/google/callback' && method === 'GET') {
         return handleGoogleCallback(request, env);
+      }
+
+      // GitHub Cloud Runner Callbacks (authenticated via signed single-use job token)
+      if (path === '/api/repost/runner/claim' && method === 'POST') {
+        const body = (await readJsonBody(request)) || {};
+        const res = await claimGithubRepostJob(request, env, body);
+        if (res.error) return errorResponse(res.error, res.status || 401);
+        return jsonResponse(res);
+      }
+      if (path === '/api/repost/runner/complete' && method === 'POST') {
+        const body = (await readJsonBody(request)) || {};
+        const res = await completeGithubRepostJob(request, env, body);
+        if (res.error) return errorResponse(res.error, res.status || 401);
+        return jsonResponse(res);
       }
 
       // Protected /api/* routes (Super Admin OR Active License)
@@ -2868,39 +3001,39 @@ export default {
 
         // Auto-Repost Endpoints
         if (path === '/api/repost/engine' && method === 'GET') {
-          return handleGetRepostEngine(env, auth);
+          return await handleGetRepostEngine(env, auth);
         }
         if (path === '/api/repost/engine' && method === 'PUT') {
-          return handleSaveRepostEngine(request, env, auth);
+          return await handleSaveRepostEngine(request, env, auth);
         }
         if (path === '/api/repost/engine/test' && method === 'POST') {
-          return handleTestRepostEngine(request, env, auth);
+          return await handleTestRepostEngine(request, env, auth);
         }
         if (path === '/api/repost/sources' && method === 'GET') {
-          return handleListRepostSources(env, auth);
+          return await handleListRepostSources(env, auth);
         }
         if (path === '/api/repost/sources' && method === 'POST') {
-          return handleCreateRepostSource(request, env, auth);
+          return await handleCreateRepostSource(request, env, auth);
         }
         if ((m = /^\/api\/repost\/sources\/(\d+)$/.exec(path))) {
           const sourceId = Number(m[1]);
-          if (method === 'PATCH') return handleUpdateRepostSource(request, env, auth, sourceId);
-          if (method === 'DELETE') return handleDeleteRepostSource(env, auth, sourceId);
+          if (method === 'PATCH') return await handleUpdateRepostSource(request, env, auth, sourceId);
+          if (method === 'DELETE') return await handleDeleteRepostSource(env, auth, sourceId);
         }
         if ((m = /^\/api\/repost\/sources\/(\d+)\/sync$/.exec(path)) && method === 'POST') {
-          return handleSyncRepostSource(env, auth, Number(m[1]));
+          return await handleSyncRepostSource(request, env, auth, Number(m[1]));
         }
         if ((m = /^\/api\/repost\/sources\/(\d+)\/queue$/.exec(path)) && method === 'GET') {
-          return handleGetRepostQueue(env, auth, Number(m[1]));
+          return await handleGetRepostQueue(env, auth, Number(m[1]));
         }
         if ((m = /^\/api\/repost\/sources\/(\d+)\/post-now$/.exec(path)) && method === 'POST') {
-          return handleRepostPostNow(env, auth, Number(m[1]));
+          return await handleRepostPostNow(request, env, auth, Number(m[1]));
         }
         if ((m = /^\/api\/repost\/sources\/(\d+)\/retry-failed$/.exec(path)) && method === 'POST') {
-          return handleRetryRepostFailed(env, auth, Number(m[1]));
+          return await handleRetryRepostFailed(env, auth, Number(m[1]));
         }
         if ((m = /^\/api\/repost\/queue\/(\d+)\/skip$/.exec(path)) && method === 'POST') {
-          return handleSkipRepostQueueItem(request, env, auth, Number(m[1]));
+          return await handleSkipRepostQueueItem(request, env, auth, Number(m[1]));
         }
 
         if (path === '/api/posts' && method === 'GET') {
