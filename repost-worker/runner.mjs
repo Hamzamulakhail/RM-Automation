@@ -355,23 +355,27 @@ async function main() {
 
   try {
     if (claim.job_type === 'sync') {
-      const effectiveSort =
-        Number(claim.source.instant_mode || 0) === 1
-          ? 'newest'
-          : claim.source.sort_order || 'newest';
+      const isInstant = Number(claim.source.instant_mode || 0) === 1;
+      const isInstantPoll = isInstant && Number(claim.source.instant_seeded || 0) === 1;
+      const userSort = claim.source.sort_order || 'newest';
+      const effectiveSort = isInstantPoll ? 'newest' : userSort;
+      const includeNewestCount = isInstant && !isInstantPoll && effectiveSort !== 'newest' ? 25 : 0;
+
       const list = await fetchVideoList({
         url: claim.source.source_url,
         platform: claim.source.platform || 'auto',
         sort: effectiveSort,
-        maxItems: 50,
+        maxItems: isInstantPoll ? 25 : 50,
         maxDurationSec: Number(claim.source.max_duration_sec || 300),
         onlyShorts: claim.source.platform === 'youtube' && String(claim.source.source_url || '').includes('/shorts'),
         mediaMode: claim.source.media_mode || 'auto',
+        includeNewestCount,
       });
       const syncRes = await postCallback(callbackBase, '/api/repost/runner/complete', {
         job_id: JOB_ID,
         ok: true,
         supports_inline_repost: true,
+        is_instant_poll: isInstantPoll,
         channelTitle: list.channelTitle || '',
         items: list.items || [],
       });

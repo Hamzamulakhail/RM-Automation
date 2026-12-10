@@ -415,9 +415,11 @@ export async function fetchVideoList({
   maxDurationSec = DEFAULT_MAX_DURATION,
   onlyShorts = false,
   mediaMode = 'auto',
+  includeNewestCount = 0,
 }) {
   const safeSort = ['oldest', 'newest', 'viral'].includes(sort) ? sort : 'newest';
   const safeMaxItems = Math.max(5, Math.min(100, Number(maxItems || 40)));
+  const safeIncludeNewest = safeSort === 'newest' ? 0 : Math.max(0, Math.min(40, Number(includeNewestCount || 0)));
   const safeMaxDur = Math.max(15, Math.min(600, Number(maxDurationSec || DEFAULT_MAX_DURATION)));
   const safeMediaMode = ['auto', 'video_only', 'photo_only'].includes(mediaMode) ? mediaMode : 'auto';
 
@@ -485,6 +487,17 @@ export async function fetchVideoList({
 
   const items = filterItemsByMediaMode(mapped, safeMediaMode);
 
+  const newestBaselineItems =
+    safeIncludeNewest > 0
+      ? [...items]
+          .sort((a, b) => {
+            if (a.timestamp && b.timestamp && a.timestamp !== b.timestamp) return b.timestamp - a.timestamp;
+            if (a.upload_date && b.upload_date && a.upload_date !== b.upload_date) return b.upload_date.localeCompare(a.upload_date);
+            return a._idx - b._idx;
+          })
+          .slice(0, safeIncludeNewest)
+      : [];
+
   if (safeSort === 'viral') {
     items.sort((a, b) => b.view_count - a.view_count || a._idx - b._idx);
   } else if (safeSort === 'oldest') {
@@ -501,10 +514,20 @@ export async function fetchVideoList({
     });
   }
 
+  const primary = items.slice(0, safeMaxItems);
+  const seenIds = new Set(primary.map((it) => String(it.id)));
+  const combined = primary.map(({ _idx, ...rest }) => rest);
+  for (const extra of newestBaselineItems) {
+    if (seenIds.has(String(extra.id))) continue;
+    seenIds.add(String(extra.id));
+    const { _idx, ...rest } = extra;
+    combined.push({ ...rest, _baseline_extra: true });
+  }
+
   return {
     ok: true,
     channelTitle: String(parsed.title || parsed.channel || parsed.uploader || ''),
-    items: items.slice(0, safeMaxItems).map(({ _idx, ...rest }) => rest),
+    items: combined,
   };
 }
 

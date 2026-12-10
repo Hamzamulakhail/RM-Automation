@@ -348,7 +348,7 @@ async function initSchema(db) {
         ),
         db.prepare(
           `UPDATE repost_queue
-           SET status = 'skipped', instant_pending = 0
+           SET instant_pending = 0
            WHERE status = 'queued' AND attempts = 0 AND instant_pending = 1`
         ),
       ]);

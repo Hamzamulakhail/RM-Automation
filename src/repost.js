@@ -393,7 +393,10 @@ function collectYouTubeRenderers(node, out) {
   }
 }
 
-async function fetchYouTubeDirectPreview(sourceUrl, { sort = 'newest', maxItems = 40, maxDurationSec = 300 } = {}) {
+async function fetchYouTubeDirectPreview(
+  sourceUrl,
+  { sort = 'newest', maxItems = 40, maxDurationSec = 300, includeNewestCount = 0 } = {}
+) {
   const parsed = new URL(sourceUrl);
   let targetPath = parsed.pathname.replace(/\/+$/, '');
   if (!/\/(shorts|videos|streams|playlist|watch)$/i.test(targetPath)) {
@@ -430,16 +433,29 @@ async function fetchYouTubeDirectPreview(sourceUrl, { sort = 'newest', maxItems 
     deduped.push(item);
   }
 
+  const safeIncludeNewest = sort === 'newest' ? 0 : Math.max(0, Math.min(40, Number(includeNewestCount || 0)));
+  const newestExtras = safeIncludeNewest > 0 ? deduped.slice(0, safeIncludeNewest) : [];
+
+  const sorted = [...deduped];
   if (sort === 'viral') {
-    deduped.sort((a, b) => b.view_count - a.view_count);
+    sorted.sort((a, b) => b.view_count - a.view_count);
   } else if (sort === 'oldest') {
-    deduped.reverse();
+    sorted.reverse();
+  }
+
+  const primary = sorted.slice(0, maxItems);
+  const seenPrimary = new Set(primary.map((it) => String(it.id)));
+  const combined = [...primary];
+  for (const extra of newestExtras) {
+    if (seenPrimary.has(String(extra.id))) continue;
+    seenPrimary.add(String(extra.id));
+    combined.push({ ...extra, _baseline_extra: true });
   }
 
   return {
     ok: true,
     channelTitle: initialData?.metadata?.channelMetadataRenderer?.title || '',
-    items: deduped.slice(0, maxItems),
+    items: combined,
   };
 }
 
@@ -473,13 +489,14 @@ function extractItemUploadEpoch(item, platform, videoId, videoUrl) {
   return { epochSec: null, precise: false };
 }
 
-export async function upsertRepostQueueItems(env, source, listData) {
+export async function upsertRepostQueueItems(env, source, listData, { isInstantPoll = false } = {}) {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const rawItems = Array.isArray(listData?.items) ? listData.items : [];
   const mediaMode = ['auto', 'video_only', 'photo_only'].includes(source.media_mode) ? source.media_mode : 'auto';
   const platform = source.platform && source.platform !== 'auto' ? source.platform : detectRepostPlatform(source.source_url);
   const isInstant = Number(source.instant_mode || 0) === 1;
+  const preserveSortRank = Boolean(isInstantPoll && source.sort_order && source.sort_order !== 'newest');
 
   const filteredItems = rawItems.filter((item) => {
     const videoId = String(item?.id || '').trim();
@@ -528,33 +545,32 @@ export async function upsertRepostQueueItems(env, source, listData) {
     );
     const isNew = !existingVideoIds.has(videoId);
 
-    let initialStatus = 'queued';
+    // Baseline and regular scheduled items stay 'queued' with instant_pending = 0
+    // so normal scheduled posts (e.g. viral 3/day) continue cleanly; ONLY brand-new
+    // uploads detected AFTER instant_since get instant_pending = 1.
+    const initialStatus = 'queued';
     let instantPending = 0;
+    const effectiveSortRank = item._baseline_extra
+      ? 1000 + idx
+      : preserveSortRank
+        ? 10000 + idx
+        : idx;
 
-    if (isInstant) {
-      if (needsBaseline) {
-        initialStatus = 'skipped';
-        instantPending = 0;
-      } else if (isNew) {
-        const ageInfo = extractItemUploadEpoch(item, platform, videoId, videoUrl);
-        let eligible = false;
-        if (ageInfo.epochSec !== null && ageInfo.precise) {
-          eligible = ageInfo.epochSec >= instantSinceSec - 600;
-        } else if (ageInfo.epochSec !== null) {
-          eligible = ageInfo.epochSec >= minAllowedDaySec && idx < 12;
-        } else {
-          eligible = idx < 10 && unknownTsInstantCount < 3;
-          if (eligible) unknownTsInstantCount += 1;
-        }
+    if (isInstant && !needsBaseline && isNew) {
+      const ageInfo = extractItemUploadEpoch(item, platform, videoId, videoUrl);
+      let eligible = false;
+      if (ageInfo.epochSec !== null && ageInfo.precise) {
+        eligible = ageInfo.epochSec >= instantSinceSec - 600;
+      } else if (ageInfo.epochSec !== null) {
+        eligible = ageInfo.epochSec >= minAllowedDaySec && idx < 12;
+      } else {
+        eligible = idx < 10 && unknownTsInstantCount < 3;
+        if (eligible) unknownTsInstantCount += 1;
+      }
 
-        if (eligible) {
-          initialStatus = 'queued';
-          instantPending = 1;
-          insertedInstantCount += 1;
-        } else {
-          initialStatus = 'skipped';
-          instantPending = 0;
-        }
+      if (eligible) {
+        instantPending = 1;
+        insertedInstantCount += 1;
       }
     }
 
@@ -567,7 +583,7 @@ export async function upsertRepostQueueItems(env, source, listData) {
            status, sort_rank, created_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(source_id, video_id) DO UPDATE SET
-           sort_rank = CASE WHEN repost_queue.status = 'queued' THEN excluded.sort_rank ELSE repost_queue.sort_rank END,
+           sort_rank = CASE WHEN repost_queue.status = 'queued' AND ? = 0 THEN excluded.sort_rank ELSE repost_queue.sort_rank END,
            view_count = CASE WHEN excluded.view_count > 0 THEN excluded.view_count ELSE repost_queue.view_count END,
            title = CASE WHEN excluded.title != '' THEN excluded.title ELSE repost_queue.title END,
            thumbnail_url = CASE WHEN excluded.thumbnail_url != '' THEN excluded.thumbnail_url ELSE repost_queue.thumbnail_url END,
@@ -589,8 +605,9 @@ export async function upsertRepostQueueItems(env, source, listData) {
         imageUrlsJson,
         instantPending,
         initialStatus,
-        idx,
+        effectiveSortRank,
         nowIso,
+        preserveSortRank ? 1 : 0,
         needsBaseline ? 1 : 0
       )
     );
@@ -721,12 +738,11 @@ export async function dispatchGithubRepostJob(env, { licenseId = null, source, q
 
 export async function fetchSourceVideoList(env, source, engineConfig) {
   const maxDurationSec = Math.max(15, Math.min(600, Number(source.max_duration_sec || 300)));
-  const sort =
-    Number(source.instant_mode || 0) === 1
-      ? 'newest'
-      : ['oldest', 'newest', 'viral'].includes(source.sort_order)
-        ? source.sort_order
-        : 'newest';
+  const isInstant = Number(source.instant_mode || 0) === 1;
+  const isInstantPoll = isInstant && Number(source.instant_seeded || 0) === 1;
+  const userSort = ['oldest', 'newest', 'viral'].includes(source.sort_order) ? source.sort_order : 'newest';
+  const sort = isInstantPoll ? 'newest' : userSort;
+  const includeNewestCount = isInstant && !isInstantPoll && sort !== 'newest' ? 25 : 0;
   const platform = source.platform && source.platform !== 'auto' ? source.platform : detectRepostPlatform(source.source_url);
   const mediaMode = ['auto', 'video_only', 'photo_only'].includes(source.media_mode) ? source.media_mode : 'auto';
 
@@ -742,10 +758,11 @@ export async function fetchSourceVideoList(env, source, engineConfig) {
         url: source.source_url,
         platform,
         sort,
-        maxItems: 50,
+        maxItems: isInstantPoll ? 25 : 50,
         maxDurationSec,
         onlyShorts: platform === 'youtube' && source.source_url.includes('/shorts'),
         mediaMode,
+        includeNewestCount,
       }),
       signal: AbortSignal.timeout(85_000),
     });
@@ -753,15 +770,17 @@ export async function fetchSourceVideoList(env, source, engineConfig) {
     if (!res.ok || !data?.ok) {
       throw new Error(data?.error || `Repost Engine /list error (HTTP ${res.status})`);
     }
-    return data;
+    return { ...data, _isInstantPoll: isInstantPoll };
   }
 
   if (platform === 'youtube') {
-    return fetchYouTubeDirectPreview(source.source_url, {
+    const data = await fetchYouTubeDirectPreview(source.source_url, {
       sort,
-      maxItems: 40,
+      maxItems: isInstantPoll ? 25 : 40,
       maxDurationSec,
+      includeNewestCount,
     });
+    return { ...data, _isInstantPoll: isInstantPoll };
   }
 
   throw new Error('Configure GitHub Cloud Runner (recommended) or a Repost Engine URL above to scan this platform.');
@@ -775,20 +794,20 @@ export async function syncRepostSource(env, source, { appOrigin = '', forceCloud
   if (engineConfig?.runnerMode === 'github' && engineConfig.configured) {
     let previewResult = null;
     if (platform === 'youtube' && !forceCloud) {
-      const sort =
-        Number(source.instant_mode || 0) === 1
-          ? 'newest'
-          : ['oldest', 'newest', 'viral'].includes(source.sort_order)
-            ? source.sort_order
-            : 'newest';
+      const isInstant = Number(source.instant_mode || 0) === 1;
+      const isInstantPoll = isInstant && Number(source.instant_seeded || 0) === 1;
+      const userSort = ['oldest', 'newest', 'viral'].includes(source.sort_order) ? source.sort_order : 'newest';
+      const sort = isInstantPoll ? 'newest' : userSort;
+      const includeNewestCount = isInstant && !isInstantPoll && sort !== 'newest' ? 25 : 0;
       const maxDurationSec = Math.max(15, Math.min(600, Number(source.max_duration_sec || 300)));
       const direct = await fetchYouTubeDirectPreview(source.source_url, {
         sort,
-        maxItems: 40,
+        maxItems: isInstantPoll ? 25 : 40,
         maxDurationSec,
+        includeNewestCount,
       }).catch(() => null);
       if (direct && Array.isArray(direct.items) && direct.items.length > 0) {
-        previewResult = await upsertRepostQueueItems(env, source, direct);
+        previewResult = await upsertRepostQueueItems(env, source, direct, { isInstantPoll });
         return { ...previewResult, engineUsed: false, previewUsed: true };
       }
     }
@@ -829,7 +848,9 @@ export async function syncRepostSource(env, source, { appOrigin = '', forceCloud
     throw err;
   }
 
-  const res = await upsertRepostQueueItems(env, source, listData);
+  const res = await upsertRepostQueueItems(env, source, listData, {
+    isInstantPoll: Boolean(listData?._isInstantPoll),
+  });
   return { ...res, engineUsed: Boolean(engineConfig?.configured) };
 }
 
@@ -1182,10 +1203,7 @@ export async function claimGithubRepostJob(request, env, body) {
         name: source.name,
         platform: source.platform,
         source_url: source.source_url,
-        sort_order:
-          Number(source.instant_mode || 0) === 1
-            ? 'newest'
-            : source.sort_order,
+        sort_order: source.sort_order || 'newest',
         max_duration_sec: source.max_duration_sec,
         media_mode: source.media_mode || 'auto',
         instant_mode: Number(source.instant_mode || 0),
@@ -1292,10 +1310,15 @@ export async function completeGithubRepostJob(request, env, body) {
   if (job.job_type === 'sync') {
     let immediateReposts = [];
     if (ok) {
-      const upsertRes = await upsertRepostQueueItems(env, source, {
-        channelTitle: body?.channelTitle || '',
-        items: Array.isArray(body?.items) ? body.items : [],
-      });
+      const upsertRes = await upsertRepostQueueItems(
+        env,
+        source,
+        {
+          channelTitle: body?.channelTitle || '',
+          items: Array.isArray(body?.items) ? body.items : [],
+        },
+        { isInstantPoll: Boolean(body?.is_instant_poll) }
+      );
 
       // Immediately dispatch (inline in the hot runner or via separate job) without waiting for next cron tick
       if (
@@ -1617,7 +1640,7 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
       .bind(src.id, nowIso)
       .first();
 
-    // Priority 2: Instant Mode brand-new uploads bypass scheduled time windows completely
+    // Priority 2: Instant Mode brand-new uploads bypass scheduled time windows immediately
     if (!nextItem && Number(src.instant_mode || 0) === 1) {
       nextItem = await env.DB.prepare(
         `SELECT * FROM repost_queue
