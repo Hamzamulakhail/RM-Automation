@@ -370,6 +370,7 @@ async function main() {
         onlyShorts: claim.source.platform === 'youtube' && String(claim.source.source_url || '').includes('/shorts'),
         mediaMode: claim.source.media_mode || 'auto',
         includeNewestCount,
+        sampleVideoUrl: claim.source.sample_video_url || '',
       });
       const syncRes = await postCallback(callbackBase, '/api/repost/runner/complete', {
         job_id: JOB_ID,

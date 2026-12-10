@@ -747,6 +747,12 @@ export async function fetchSourceVideoList(env, source, engineConfig) {
   const mediaMode = ['auto', 'video_only', 'photo_only'].includes(source.media_mode) ? source.media_mode : 'auto';
 
   if (engineConfig?.runnerMode === 'http' && engineConfig?.configured && engineConfig.engineUrl) {
+    const sampleRow = await env.DB.prepare(
+      `SELECT video_url FROM repost_queue WHERE source_id = ? AND video_url != '' ORDER BY id DESC LIMIT 1`
+    )
+      .bind(source.id)
+      .first()
+      .catch(() => null);
     const headers = { 'Content-Type': 'application/json' };
     if (engineConfig.engineSecret) {
       headers.Authorization = `Bearer ${engineConfig.engineSecret}`;
@@ -763,6 +769,7 @@ export async function fetchSourceVideoList(env, source, engineConfig) {
         onlyShorts: platform === 'youtube' && source.source_url.includes('/shorts'),
         mediaMode,
         includeNewestCount,
+        sampleVideoUrl: sampleRow?.video_url || '',
       }),
       signal: AbortSignal.timeout(85_000),
     });
@@ -1194,6 +1201,12 @@ export async function claimGithubRepostJob(request, env, body) {
   if (!source) return { error: 'Repost source not found', status: 404 };
 
   if (job.job_type === 'sync') {
+    const sampleRow = await env.DB.prepare(
+      `SELECT video_url FROM repost_queue WHERE source_id = ? AND video_url != '' ORDER BY id DESC LIMIT 1`
+    )
+      .bind(source.id)
+      .first()
+      .catch(() => null);
     return {
       ok: true,
       job_id: job.job_uuid,
@@ -1208,6 +1221,7 @@ export async function claimGithubRepostJob(request, env, body) {
         media_mode: source.media_mode || 'auto',
         instant_mode: Number(source.instant_mode || 0),
         instant_seeded: Number(source.instant_seeded || 0),
+        sample_video_url: sampleRow?.video_url || '',
       },
     };
   }

@@ -83,6 +83,8 @@ export function normalizeListTargetUrl(rawUrl, { platform = 'auto', onlyShorts =
   const parsed = new URL(url);
   const host = parsed.hostname.toLowerCase();
   const isYouTube = platform === 'youtube' || host.includes('youtube.com') || host.includes('youtu.be');
+  const isTikTok = platform === 'tiktok' || host.includes('tiktok.com');
+  let isTikTokUser = false;
 
   if (isYouTube && !parsed.pathname.includes('/watch') && !parsed.pathname.includes('/playlist') && !parsed.pathname.includes('/shorts/')) {
     const cleanPath = parsed.pathname.replace(/\/+$/, '');
@@ -90,13 +92,21 @@ export function normalizeListTargetUrl(rawUrl, { platform = 'auto', onlyShorts =
     if (!hasTab) {
       parsed.pathname = `${cleanPath}${onlyShorts ? '/shorts' : '/shorts'}`;
     }
+  } else if (isTikTok) {
+    const userMatch = /^\/(@[A-Za-z0-9_.]+)/.exec(parsed.pathname);
+    if (userMatch && !/\/(video|photo)\/\d+/i.test(parsed.pathname)) {
+      isTikTokUser = true;
+      parsed.pathname = `/${userMatch[1]}`;
+      parsed.search = '';
+      parsed.hash = '';
+    }
   }
-  return { normalizedUrl: parsed.toString(), isYouTube };
+  return { normalizedUrl: parsed.toString(), isYouTube, isTikTokUser };
 }
 
 export async function runYtDlp(args, { timeoutMs = 120_000, maxBuffer = 25 * 1024 * 1024 } = {}) {
   const cookiesPath = await getCookiesFilePath().catch(() => '');
-  const finalArgs = ['--no-warnings', '--no-call-home'];
+  const finalArgs = ['--no-warnings'];
   if (cookiesPath) finalArgs.push('--cookies', cookiesPath);
   finalArgs.push(...args);
 
@@ -407,6 +417,59 @@ function buildItemUrl(entry, baseUrl) {
   return entry.url || baseUrl;
 }
 
+export function extractTikTokSecUidFromHtml(html) {
+  const raw = String(html || '');
+  if (!raw) return '';
+  const universalMatch = /<script[^>]*id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i.exec(raw);
+  if (universalMatch?.[1]) {
+    try {
+      const parsed = JSON.parse(universalMatch[1].trim());
+      const sec = parsed?.__DEFAULT_SCOPE__?.['webapp.user-detail']?.userInfo?.user?.secUid;
+      if (typeof sec === 'string' && /^[A-Za-z0-9_-]{20,180}$/.test(sec)) return sec;
+    } catch {
+      // fall through to regex
+    }
+  }
+  const secMatch = /"secUid"\s*:\s*"(MS4wLjABAAAA[A-Za-z0-9_-]{12,170})"/.exec(raw);
+  return secMatch?.[1] || '';
+}
+
+export async function resolveTikTokSecUid(targetUrl, sampleVideoUrl = '') {
+  try {
+    const safeUrl = validateSourceUrl(targetUrl);
+    const res = await fetch(safeUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.ok) {
+      const html = await res.text();
+      const sec = extractTikTokSecUidFromHtml(html);
+      if (sec) return sec;
+    }
+  } catch {
+    // Try sample video fallback below
+  }
+
+  if (sampleVideoUrl) {
+    try {
+      const safeSample = validateSourceUrl(sampleVideoUrl);
+      const { stdout } = await runYtDlp(['--dump-single-json', '--no-playlist', safeSample], { timeoutMs: 35_000 });
+      const meta = JSON.parse(stdout || '{}');
+      const cand = String(meta?.channel_id || meta?.sec_uid || '').trim();
+      if (/^[A-Za-z0-9_-]{20,180}$/.test(cand)) return cand;
+    } catch {
+      // ignore sample lookup failure
+    }
+  }
+
+  return '';
+}
+
 export async function fetchVideoList({
   url,
   platform = 'auto',
@@ -416,6 +479,7 @@ export async function fetchVideoList({
   onlyShorts = false,
   mediaMode = 'auto',
   includeNewestCount = 0,
+  sampleVideoUrl = '',
 }) {
   const safeSort = ['oldest', 'newest', 'viral'].includes(sort) ? sort : 'newest';
   const safeMaxItems = Math.max(5, Math.min(100, Number(maxItems || 40)));
@@ -423,7 +487,7 @@ export async function fetchVideoList({
   const safeMaxDur = Math.max(15, Math.min(600, Number(maxDurationSec || DEFAULT_MAX_DURATION)));
   const safeMediaMode = ['auto', 'video_only', 'photo_only'].includes(mediaMode) ? mediaMode : 'auto';
 
-  const { normalizedUrl, isYouTube } = normalizeListTargetUrl(url, {
+  const { normalizedUrl, isYouTube, isTikTokUser } = normalizeListTargetUrl(url, {
     platform,
     onlyShorts: Boolean(onlyShorts),
   });
@@ -439,26 +503,54 @@ export async function fetchVideoList({
   ];
 
   let stdout = '';
+  let initialErr = null;
   try {
     const res = await runYtDlp(args, { timeoutMs: 75_000 });
     stdout = res.stdout;
   } catch (firstErr) {
+    initialErr = firstErr;
     if (isYouTube && normalizedUrl.endsWith('/shorts') && !onlyShorts) {
       const fallbackUrl = normalizedUrl.replace(/\/shorts$/, '/videos');
       const fallbackArgs = [...args.slice(0, -1), fallbackUrl];
       const res = await runYtDlp(fallbackArgs, { timeoutMs: 75_000 });
       stdout = res.stdout;
-    } else {
+      initialErr = null;
+    } else if (!isTikTokUser) {
       throw firstErr;
     }
   }
 
-  const parsed = JSON.parse(stdout || '{}');
-  const rawEntries = Array.isArray(parsed.entries)
+  let parsed = {};
+  try {
+    parsed = JSON.parse(stdout || '{}');
+  } catch {
+    parsed = {};
+  }
+  let rawEntries = Array.isArray(parsed.entries)
     ? parsed.entries
     : parsed.id
       ? [parsed]
       : [];
+
+  if (isTikTokUser && (initialErr || rawEntries.length === 0)) {
+    const secUid = await resolveTikTokSecUid(normalizedUrl, sampleVideoUrl);
+    if (secUid) {
+      const fallbackArgs = [...args.slice(0, -1), `tiktokuser:${secUid}`];
+      const res = await runYtDlp(fallbackArgs, { timeoutMs: 75_000 });
+      stdout = res.stdout;
+      parsed = JSON.parse(stdout || '{}');
+      rawEntries = Array.isArray(parsed.entries)
+        ? parsed.entries
+        : parsed.id
+          ? [parsed]
+          : [];
+      initialErr = null;
+    } else if (initialErr) {
+      throw initialErr;
+    }
+  } else if (initialErr) {
+    throw initialErr;
+  }
 
   const mapped = rawEntries
     .filter((e) => e && (e.id || e.url || e.webpage_url))
