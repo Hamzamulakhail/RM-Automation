@@ -2434,13 +2434,15 @@ async function handleCreateRepostSource(request, env, auth) {
   const status = body.status === 'paused' ? 'paused' : 'active';
   const nowIso = new Date().toISOString();
 
+  const instantSince = instantMode === 1 ? nowIso : null;
+
   const insertRes = await env.DB.prepare(
     `INSERT INTO repost_sources (
        license_id, page_id, name, platform, source_url, sort_order, max_duration_sec,
-       media_mode, instant_mode, instant_seeded,
+       media_mode, instant_mode, instant_seeded, instant_since,
        caption_mode, custom_caption, slots, timezone, jitter_minutes, daily_cap, status,
        created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       auth.licenseId,
@@ -2452,6 +2454,7 @@ async function handleCreateRepostSource(request, env, auth) {
       maxDurationSec,
       mediaMode,
       instantMode,
+      instantSince,
       captionMode,
       customCaption,
       JSON.stringify(slots),
@@ -2534,11 +2537,6 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
       : 0
     : prevInstantMode;
   const instantTurnedOn = prevInstantMode === 0 && instantMode === 1;
-  const instantSeeded = instantTurnedOn
-    ? existing.last_checked_at
-      ? 1
-      : 0
-    : Number(existing.instant_seeded || 0);
 
   const allowedCaptions = new Set(['clean_original', 'original', 'custom_only', 'original_plus_custom']);
   const captionMode = allowedCaptions.has(body.caption_mode) ? body.caption_mode : existing.caption_mode;
@@ -2571,11 +2569,17 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
     maxDurationSec !== Number(existing.max_duration_sec) ||
     mediaModeChanged;
 
+  const needsInstantRebaseline = instantMode === 1 && (instantTurnedOn || needsQueueRebuild);
+  const finalInstantSeeded =
+    instantMode === 0 ? 0 : needsInstantRebaseline ? 0 : Number(existing.instant_seeded || 0);
+  const finalInstantSince =
+    instantMode === 0 ? null : needsInstantRebaseline ? nowIso : existing.instant_since || nowIso;
+
   const stmts = [
     env.DB.prepare(
       `UPDATE repost_sources SET
          page_id = ?, name = ?, platform = ?, source_url = ?, sort_order = ?, max_duration_sec = ?,
-         media_mode = ?, instant_mode = ?, instant_seeded = ?,
+         media_mode = ?, instant_mode = ?, instant_seeded = ?, instant_since = ?,
          caption_mode = ?, custom_caption = ?, slots = ?, timezone = ?, jitter_minutes = ?, daily_cap = ?,
          status = ?, last_error = ?, updated_at = ?
        WHERE id = ?`
@@ -2588,7 +2592,8 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
       maxDurationSec,
       mediaMode,
       instantMode,
-      instantSeeded,
+      finalInstantSeeded,
+      finalInstantSince,
       captionMode,
       customCaption,
       JSON.stringify(slots),
@@ -2605,6 +2610,10 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
   if (needsQueueRebuild) {
     stmts.push(
       env.DB.prepare(`DELETE FROM repost_queue WHERE source_id = ? AND status = 'queued'`).bind(sourceId)
+    );
+  } else if (instantTurnedOn || instantMode === 0) {
+    stmts.push(
+      env.DB.prepare(`UPDATE repost_queue SET instant_pending = 0 WHERE source_id = ? AND status = 'queued'`).bind(sourceId)
     );
   }
 

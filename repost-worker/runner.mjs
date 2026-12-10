@@ -23,7 +23,9 @@ async function postCallback(callbackBase, path, body, jobToken = JOB_TOKEN) {
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(data?.error || `Callback ${path} returned HTTP ${res.status}`);
+    const err = new Error(data?.error || `Callback ${path} returned HTTP ${res.status}`);
+    err.httpStatus = res.status;
+    throw err;
   }
   return data;
 }
@@ -44,7 +46,9 @@ function throwFbGraphError(res, data, cleanRelay) {
   err.httpStatus = res.status;
   err.fbCode = code;
   err.fbSubcode = subcode;
-  err.nonRetriable = Boolean(code === 190 || code === 102 || (code !== null && code >= 200 && code <= 299));
+  err.nonRetriable = Boolean(
+    code === 10 || code === 102 || code === 190 || code === 368 || (code !== null && code >= 200 && code <= 299)
+  );
   throw err;
 }
 
@@ -298,19 +302,32 @@ async function runRepostDownloadAndUpload(callbackBase, claim, jobId, jobToken) 
       await fsp.rm(dl.tmpDir, { recursive: true, force: true }).catch(() => {});
     }
   } catch (jobErr) {
-    await postCallback(
-      callbackBase,
-      '/api/repost/runner/complete',
-      {
-        job_id: jobId,
-        ok: false,
-        error: jobErr?.message || 'Runner execution failed',
-        skipped: Boolean(jobErr?.skipItem),
-        non_retriable: Boolean(jobErr?.nonRetriable || jobErr?.statusCode === 400 || jobErr?.statusCode === 413),
-      },
-      jobToken
-    ).catch(() => {});
-    throw jobErr;
+    let reported = false;
+    try {
+      await postCallback(
+        callbackBase,
+        '/api/repost/runner/complete',
+        {
+          job_id: jobId,
+          ok: false,
+          error: jobErr?.message || 'Runner execution failed',
+          skipped: Boolean(jobErr?.skipItem),
+          non_retriable: Boolean(jobErr?.nonRetriable || jobErr?.statusCode === 400 || jobErr?.statusCode === 413),
+        },
+        jobToken
+      );
+      reported = true;
+    } catch {
+      reported = false;
+    }
+    if (jobErr?.skipItem) {
+      console.log(`Skipped ${claim?.item?.video_id || jobId}: ${jobErr?.message || 'filtered'}`);
+      return;
+    }
+    console.error(`Repost error (${claim?.item?.video_id || jobId}): ${jobErr?.message || jobErr}`);
+    if (!reported) {
+      throw jobErr;
+    }
   }
 }
 
@@ -320,7 +337,16 @@ async function main() {
   }
 
   const callbackBase = validateSourceUrl(RAW_CALLBACK_BASE, { requireHttps: true }).replace(/\/+$/, '');
-  const claim = await postCallback(callbackBase, '/api/repost/runner/claim', { job_id: JOB_ID });
+  let claim;
+  try {
+    claim = await postCallback(callbackBase, '/api/repost/runner/claim', { job_id: JOB_ID });
+  } catch (claimErr) {
+    if (claimErr?.httpStatus === 409) {
+      console.log(`Job ${JOB_ID} already claimed or expired; skipping.`);
+      return;
+    }
+    throw claimErr;
+  }
 
   if (claim.job_type === 'repost') {
     await runRepostDownloadAndUpload(callbackBase, claim, JOB_ID, JOB_TOKEN);
@@ -330,7 +356,7 @@ async function main() {
   try {
     if (claim.job_type === 'sync') {
       const effectiveSort =
-        Number(claim.source.instant_mode || 0) === 1 && Number(claim.source.instant_seeded || 0) === 1
+        Number(claim.source.instant_mode || 0) === 1
           ? 'newest'
           : claim.source.sort_order || 'newest';
       const list = await fetchVideoList({
@@ -363,14 +389,23 @@ async function main() {
 
     throw new Error(`Unsupported job_type: ${claim.job_type}`);
   } catch (jobErr) {
-    await postCallback(callbackBase, '/api/repost/runner/complete', {
-      job_id: JOB_ID,
-      ok: false,
-      error: jobErr?.message || 'Runner execution failed',
-      skipped: Boolean(jobErr?.skipItem),
-      non_retriable: Boolean(jobErr?.nonRetriable || jobErr?.statusCode === 400 || jobErr?.statusCode === 413),
-    }).catch(() => {});
-    throw jobErr;
+    let reported = false;
+    try {
+      await postCallback(callbackBase, '/api/repost/runner/complete', {
+        job_id: JOB_ID,
+        ok: false,
+        error: jobErr?.message || 'Runner execution failed',
+        skipped: Boolean(jobErr?.skipItem),
+        non_retriable: Boolean(jobErr?.nonRetriable || jobErr?.statusCode === 400 || jobErr?.statusCode === 413),
+      });
+      reported = true;
+    } catch {
+      reported = false;
+    }
+    console.error(`Sync job error (${JOB_ID}): ${jobErr?.message || jobErr}`);
+    if (!reported) {
+      throw jobErr;
+    }
   }
 }
 

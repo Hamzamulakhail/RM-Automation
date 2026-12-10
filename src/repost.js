@@ -293,6 +293,30 @@ function parseHumanCount(text) {
   return Math.round(num * mul);
 }
 
+function parseRelativeAgeToEpochSec(text, nowSec = Math.floor(Date.now() / 1000)) {
+  const s = String(text || '').toLowerCase().trim();
+  if (!s) return 0;
+  if (s.includes('just now') || s.includes('moment')) return nowSec;
+  const m = /(\d+)\s*(second|sec|minute|min|hour|hr|day|week|wk|month|mo|year|yr)s?\b/i.exec(s);
+  if (!m) return 0;
+  const n = Number(m[1]) || 0;
+  const unit = m[2].toLowerCase();
+  const mult = unit.startsWith('sec')
+    ? 1
+    : unit.startsWith('min')
+      ? 60
+      : unit.startsWith('h')
+        ? 3600
+        : unit.startsWith('d')
+          ? 86400
+          : unit.startsWith('w')
+            ? 7 * 86400
+            : unit.startsWith('mo')
+              ? 30 * 86400
+              : 365 * 86400;
+  return Math.max(0, nowSec - n * mult);
+}
+
 function collectYouTubeRenderers(node, out) {
   if (!node || typeof node !== 'object') return;
   if (Array.isArray(node)) {
@@ -313,6 +337,7 @@ function collectYouTubeRenderers(node, out) {
         duration: 0,
         view_count: parseHumanCount(viewsText),
         upload_date: '',
+        timestamp: 0,
         thumbnail: vm?.thumbnail?.sources?.[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       });
     }
@@ -323,6 +348,7 @@ function collectYouTubeRenderers(node, out) {
     const r = node.reelItemRenderer;
     const videoId = r.videoId || '';
     if (videoId) {
+      const pubText = r.publishedTimeText?.simpleText || '';
       out.push({
         id: videoId,
         url: `https://www.youtube.com/shorts/${videoId}`,
@@ -330,6 +356,7 @@ function collectYouTubeRenderers(node, out) {
         duration: 0,
         view_count: parseHumanCount(r.viewCountText?.simpleText || ''),
         upload_date: '',
+        timestamp: parseRelativeAgeToEpochSec(pubText),
         thumbnail: r.thumbnail?.thumbnails?.[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       });
     }
@@ -345,6 +372,7 @@ function collectYouTubeRenderers(node, out) {
       const parts = durText.split(':').map((x) => Number(x));
       if (parts.length === 2 && parts.every(Number.isFinite)) dur = parts[0] * 60 + parts[1];
       else if (parts.length === 3 && parts.every(Number.isFinite)) dur = parts[0] * 3600 + parts[1] * 60 + parts[2];
+      const pubText = v.publishedTimeText?.simpleText || '';
 
       out.push({
         id: videoId,
@@ -353,6 +381,7 @@ function collectYouTubeRenderers(node, out) {
         duration: dur,
         view_count: parseHumanCount(v.viewCountText?.simpleText || v.shortViewCountText?.simpleText || ''),
         upload_date: '',
+        timestamp: parseRelativeAgeToEpochSec(pubText),
         thumbnail: v.thumbnail?.thumbnails?.[0]?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
       });
     }
@@ -414,12 +443,43 @@ async function fetchYouTubeDirectPreview(sourceUrl, { sort = 'newest', maxItems 
   };
 }
 
+function extractItemUploadEpoch(item, platform, videoId, videoUrl) {
+  const rawTs = Number(item?.timestamp || 0);
+  if (Number.isFinite(rawTs) && rawTs > 1_500_000_000 && rawTs < 4_500_000_000) {
+    return { epochSec: rawTs, precise: true };
+  }
+
+  const isTikTok = platform === 'tiktok' || /tiktok\.com/i.test(String(videoUrl || ''));
+  if (isTikTok && /^\d{15,22}$/.test(String(videoId || ''))) {
+    try {
+      const snowSec = Number(BigInt(videoId) >> 32n);
+      if (Number.isFinite(snowSec) && snowSec > 1_500_000_000 && snowSec < 4_500_000_000) {
+        return { epochSec: snowSec, precise: true };
+      }
+    } catch {
+      // ignore invalid BigInt
+    }
+  }
+
+  const ud = String(item?.upload_date || '').trim();
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(ud);
+  if (m) {
+    const dayMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (Number.isFinite(dayMs)) {
+      return { epochSec: Math.floor(dayMs / 1000), precise: false };
+    }
+  }
+
+  return { epochSec: null, precise: false };
+}
+
 export async function upsertRepostQueueItems(env, source, listData) {
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
   const rawItems = Array.isArray(listData?.items) ? listData.items : [];
   const mediaMode = ['auto', 'video_only', 'photo_only'].includes(source.media_mode) ? source.media_mode : 'auto';
+  const platform = source.platform && source.platform !== 'auto' ? source.platform : detectRepostPlatform(source.source_url);
   const isInstant = Number(source.instant_mode || 0) === 1;
-  const needsBaseline = isInstant && Number(source.instant_seeded || 0) === 0;
 
   const filteredItems = rawItems.filter((item) => {
     const videoId = String(item?.id || '').trim();
@@ -439,8 +499,22 @@ export async function upsertRepostQueueItems(env, source, listData) {
     .all();
   const existingVideoIds = new Set((existingRows.results || []).map((r) => String(r.video_id)));
 
+  // If instant_seeded is 0 OR no baseline items exist in DB yet, treat this scan as baseline seeding
+  const needsBaseline = isInstant && (Number(source.instant_seeded || 0) === 0 || existingVideoIds.size === 0);
+
+  const parsedSinceMs = source.instant_since
+    ? Date.parse(source.instant_since)
+    : source.updated_at
+      ? Date.parse(source.updated_at)
+      : NaN;
+  const instantSinceSec = Number.isFinite(parsedSinceMs)
+    ? Math.floor(parsedSinceMs / 1000)
+    : Math.floor(nowMs / 1000) - 3600;
+  const minAllowedDaySec = Math.floor((instantSinceSec - 86400) / 86400) * 86400;
+
   const stmts = [];
   let insertedInstantCount = 0;
+  let unknownTsInstantCount = 0;
 
   filteredItems.forEach((item, idx) => {
     const videoId = String(item.id || '').trim();
@@ -453,9 +527,36 @@ export async function upsertRepostQueueItems(env, source, listData) {
       Array.isArray(item.image_urls) ? item.image_urls.slice(0, 10) : []
     );
     const isNew = !existingVideoIds.has(videoId);
-    const initialStatus = needsBaseline ? 'skipped' : 'queued';
-    const instantPending = !needsBaseline && isInstant && isNew ? 1 : 0;
-    if (instantPending === 1) insertedInstantCount += 1;
+
+    let initialStatus = 'queued';
+    let instantPending = 0;
+
+    if (isInstant) {
+      if (needsBaseline) {
+        initialStatus = 'skipped';
+        instantPending = 0;
+      } else if (isNew) {
+        const ageInfo = extractItemUploadEpoch(item, platform, videoId, videoUrl);
+        let eligible = false;
+        if (ageInfo.epochSec !== null && ageInfo.precise) {
+          eligible = ageInfo.epochSec >= instantSinceSec - 600;
+        } else if (ageInfo.epochSec !== null) {
+          eligible = ageInfo.epochSec >= minAllowedDaySec && idx < 12;
+        } else {
+          eligible = idx < 10 && unknownTsInstantCount < 3;
+          if (eligible) unknownTsInstantCount += 1;
+        }
+
+        if (eligible) {
+          initialStatus = 'queued';
+          instantPending = 1;
+          insertedInstantCount += 1;
+        } else {
+          initialStatus = 'skipped';
+          instantPending = 0;
+        }
+      }
+    }
 
     stmts.push(
       env.DB.prepare(
@@ -471,7 +572,8 @@ export async function upsertRepostQueueItems(env, source, listData) {
            title = CASE WHEN excluded.title != '' THEN excluded.title ELSE repost_queue.title END,
            thumbnail_url = CASE WHEN excluded.thumbnail_url != '' THEN excluded.thumbnail_url ELSE repost_queue.thumbnail_url END,
            media_kind = CASE WHEN excluded.media_kind != '' THEN excluded.media_kind ELSE repost_queue.media_kind END,
-           image_urls_json = CASE WHEN excluded.image_urls_json != '[]' AND excluded.image_urls_json != '' THEN excluded.image_urls_json ELSE repost_queue.image_urls_json END`
+           image_urls_json = CASE WHEN excluded.image_urls_json != '[]' AND excluded.image_urls_json != '' THEN excluded.image_urls_json ELSE repost_queue.image_urls_json END,
+           instant_pending = CASE WHEN ? = 1 THEN 0 ELSE repost_queue.instant_pending END`
       ).bind(
         source.id,
         source.license_id ?? null,
@@ -488,18 +590,20 @@ export async function upsertRepostQueueItems(env, source, listData) {
         instantPending,
         initialStatus,
         idx,
-        nowIso
+        nowIso,
+        needsBaseline ? 1 : 0
       )
     );
   });
 
-  if (needsBaseline) {
+  if (needsBaseline && rawItems.length > 0) {
     stmts.push(
       env.DB.prepare(
         `UPDATE repost_sources
-         SET last_checked_at = ?, last_error = NULL, instant_seeded = 1, updated_at = ?
+         SET last_checked_at = ?, last_error = NULL, instant_seeded = 1,
+             instant_since = COALESCE(instant_since, ?), updated_at = ?
          WHERE id = ?`
-      ).bind(nowIso, nowIso, source.id)
+      ).bind(nowIso, nowIso, nowIso, source.id)
     );
   } else {
     stmts.push(
@@ -618,7 +722,7 @@ export async function dispatchGithubRepostJob(env, { licenseId = null, source, q
 export async function fetchSourceVideoList(env, source, engineConfig) {
   const maxDurationSec = Math.max(15, Math.min(600, Number(source.max_duration_sec || 300)));
   const sort =
-    Number(source.instant_mode || 0) === 1 && Number(source.instant_seeded || 0) === 1
+    Number(source.instant_mode || 0) === 1
       ? 'newest'
       : ['oldest', 'newest', 'viral'].includes(source.sort_order)
         ? source.sort_order
@@ -672,7 +776,7 @@ export async function syncRepostSource(env, source, { appOrigin = '', forceCloud
     let previewResult = null;
     if (platform === 'youtube' && !forceCloud) {
       const sort =
-        Number(source.instant_mode || 0) === 1 && Number(source.instant_seeded || 0) === 1
+        Number(source.instant_mode || 0) === 1
           ? 'newest'
           : ['oldest', 'newest', 'viral'].includes(source.sort_order)
             ? source.sort_order
@@ -1079,7 +1183,7 @@ export async function claimGithubRepostJob(request, env, body) {
         platform: source.platform,
         source_url: source.source_url,
         sort_order:
-          Number(source.instant_mode || 0) === 1 && Number(source.instant_seeded || 0) === 1
+          Number(source.instant_mode || 0) === 1
             ? 'newest'
             : source.sort_order,
         max_duration_sec: source.max_duration_sec,

@@ -160,6 +160,7 @@ async function initSchema(db) {
       media_mode TEXT NOT NULL DEFAULT 'auto',
       instant_mode INTEGER NOT NULL DEFAULT 0,
       instant_seeded INTEGER NOT NULL DEFAULT 0,
+      instant_since TEXT,
       caption_mode TEXT NOT NULL DEFAULT 'clean_original',
       custom_caption TEXT NOT NULL DEFAULT '',
       slots TEXT NOT NULL DEFAULT '["09:00","15:00","21:00"]',
@@ -308,11 +309,15 @@ async function initSchema(db) {
   if (!hasCol(repostSrcCols, 'media_mode')) {
     alterStmts.push(`ALTER TABLE repost_sources ADD COLUMN media_mode TEXT NOT NULL DEFAULT 'auto'`);
   }
+  const addedInstantSince = !hasCol(repostSrcCols, 'instant_since');
   if (!hasCol(repostSrcCols, 'instant_mode')) {
     alterStmts.push(`ALTER TABLE repost_sources ADD COLUMN instant_mode INTEGER NOT NULL DEFAULT 0`);
   }
   if (!hasCol(repostSrcCols, 'instant_seeded')) {
     alterStmts.push(`ALTER TABLE repost_sources ADD COLUMN instant_seeded INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (addedInstantSince) {
+    alterStmts.push(`ALTER TABLE repost_sources ADD COLUMN instant_since TEXT`);
   }
   if (!hasCol(repostQCols, 'media_kind')) {
     alterStmts.push(`ALTER TABLE repost_queue ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'video'`);
@@ -329,6 +334,26 @@ async function initSchema(db) {
       await db.prepare(sql).run();
     } catch {
       // Ignore duplicate column race across concurrent isolates
+    }
+  }
+
+  if (addedInstantSince) {
+    try {
+      await db.batch([
+        db.prepare(
+          `UPDATE repost_sources
+           SET instant_seeded = 0,
+               instant_since = COALESCE(updated_at, created_at)
+           WHERE instant_mode = 1 AND instant_since IS NULL`
+        ),
+        db.prepare(
+          `UPDATE repost_queue
+           SET status = 'skipped', instant_pending = 0
+           WHERE status = 'queued' AND attempts = 0 AND instant_pending = 1`
+        ),
+      ]);
+    } catch {
+      // Ignore migration backfill race
     }
   }
 
