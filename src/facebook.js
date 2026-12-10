@@ -223,14 +223,14 @@ export async function testUploadRelay({ uploadRelayUrl, uploadRelaySecret = '' }
 
 export async function postPhotoToPage(
   env,
-  { fbPageId, pageToken, blob, filename, caption, uploadRelayUrl = '', uploadRelaySecret = '' }
+  { fbPageId, pageToken, blob, filename, caption, published = true, uploadRelayUrl = '', uploadRelaySecret = '' }
 ) {
   const version = getGraphVersion(env);
   const relayUrl = validateRelayUrl(uploadRelayUrl);
   const form = new FormData();
   form.append('source', blob, filename);
-  if (caption) form.append('caption', caption);
-  form.append('published', 'true');
+  if (caption && published !== false) form.append('caption', caption);
+  form.append('published', published === false ? 'false' : 'true');
 
   let targetUrl;
   const headers = {};
@@ -277,7 +277,105 @@ export async function postPhotoToPage(
     throw err;
   }
 
-  return String(data.post_id || data.id || '');
+  return String(published === false ? (data.id || '') : (data.post_id || data.id || ''));
+}
+
+export async function postPhotoAlbumToPage(
+  env,
+  { fbPageId, pageToken, photos = [], caption = '', uploadRelayUrl = '', uploadRelaySecret = '' }
+) {
+  const validPhotos = (Array.isArray(photos) ? photos : []).filter((p) => p && p.blob && p.blob.size > 0).slice(0, 10);
+  if (validPhotos.length === 0) {
+    throw new Error('No photo files provided for album upload.');
+  }
+  if (validPhotos.length === 1) {
+    return postPhotoToPage(env, {
+      fbPageId,
+      pageToken,
+      blob: validPhotos[0].blob,
+      filename: validPhotos[0].filename || 'photo.jpg',
+      caption,
+      published: true,
+      uploadRelayUrl,
+      uploadRelaySecret,
+    });
+  }
+
+  const version = getGraphVersion(env);
+  const relayUrl = validateRelayUrl(uploadRelayUrl);
+  const attachedMedia = [];
+
+  for (let i = 0; i < validPhotos.length; i++) {
+    const p = validPhotos[i];
+    const mediaId = await postPhotoToPage(env, {
+      fbPageId,
+      pageToken,
+      blob: p.blob,
+      filename: p.filename || `photo_${i + 1}.jpg`,
+      caption: '',
+      published: false,
+      uploadRelayUrl,
+      uploadRelaySecret,
+    });
+    if (mediaId) {
+      attachedMedia.push({ media_fbid: mediaId });
+    }
+  }
+
+  if (attachedMedia.length === 0) {
+    throw new Error('Facebook returned no photo IDs for carousel upload.');
+  }
+
+  const form = new FormData();
+  if (caption) form.append('message', caption);
+  form.append('attached_media', JSON.stringify(attachedMedia));
+
+  let targetUrl;
+  const headers = {};
+  if (relayUrl) {
+    targetUrl = relayUrl;
+    form.append('fbPageId', fbPageId);
+    form.append('graphVersion', version);
+    form.append('mediaType', 'feed');
+    headers['X-FB-Page-Token'] = pageToken;
+    if (uploadRelaySecret) {
+      headers.Authorization = `Bearer ${uploadRelaySecret}`;
+    }
+  } else {
+    targetUrl = `https://graph.facebook.com/${version}/${encodeURIComponent(fbPageId)}/feed`;
+    form.append('access_token', pageToken);
+  }
+
+  let res;
+  try {
+    res = await fetch(targetUrl, {
+      method: 'POST',
+      headers,
+      body: form,
+    });
+  } catch (networkErr) {
+    const prefix = relayUrl ? 'Upload server network error' : 'Network error publishing photo album';
+    const err = new Error(`${prefix}: ${networkErr.message}`);
+    err.fbInfo = classifyFacebookError(0, null, networkErr.message);
+    throw err;
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (relayUrl && data?.relayError) {
+    const msg = `Upload Server error: ${data?.error?.message || `HTTP ${res.status}`}`;
+    const err = new Error(msg);
+    err.fbInfo = { code: null, subcode: null, message: msg, retriable: res.status >= 500 || res.status === 429, nonRetriable: false, isTokenError: false };
+    throw err;
+  }
+
+  if (!res.ok || data.error) {
+    const info = classifyFacebookError(res.status, data);
+    const err = new Error(info.message);
+    err.fbInfo = info;
+    throw err;
+  }
+
+  return String(data.id || '');
 }
 
 export async function postVideoToPage(

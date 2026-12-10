@@ -157,6 +157,9 @@ async function initSchema(db) {
       source_url TEXT NOT NULL,
       sort_order TEXT NOT NULL DEFAULT 'newest',
       max_duration_sec INTEGER NOT NULL DEFAULT 300,
+      media_mode TEXT NOT NULL DEFAULT 'auto',
+      instant_mode INTEGER NOT NULL DEFAULT 0,
+      instant_seeded INTEGER NOT NULL DEFAULT 0,
       caption_mode TEXT NOT NULL DEFAULT 'clean_original',
       custom_caption TEXT NOT NULL DEFAULT '',
       slots TEXT NOT NULL DEFAULT '["09:00","15:00","21:00"]',
@@ -180,12 +183,15 @@ async function initSchema(db) {
       page_id INTEGER NOT NULL,
       video_id TEXT NOT NULL,
       video_url TEXT NOT NULL,
+      media_kind TEXT NOT NULL DEFAULT 'video',
+      image_urls_json TEXT NOT NULL DEFAULT '',
       title TEXT NOT NULL DEFAULT '',
       view_count INTEGER NOT NULL DEFAULT 0,
       duration_sec INTEGER NOT NULL DEFAULT 0,
       upload_date TEXT NOT NULL DEFAULT '',
       thumbnail_url TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'queued',
+      instant_pending INTEGER NOT NULL DEFAULT 0,
       attempts INTEGER NOT NULL DEFAULT 0,
       next_attempt_utc TEXT,
       fb_post_id TEXT,
@@ -234,13 +240,15 @@ async function initSchema(db) {
   await db.batch(statements.map((sql) => db.prepare(sql)));
 
   // Guarded additive column migrations for existing deployments
-  const [accCols, pageCols, eventCols, repostSetCols, licCols, srvCols] = await db.batch([
+  const [accCols, pageCols, eventCols, repostSetCols, licCols, srvCols, repostSrcCols, repostQCols] = await db.batch([
     db.prepare(`PRAGMA table_info(accounts)`),
     db.prepare(`PRAGMA table_info(pages)`),
     db.prepare(`PRAGMA table_info(events)`),
     db.prepare(`PRAGMA table_info(repost_settings)`),
     db.prepare(`PRAGMA table_info(licenses)`),
     db.prepare(`PRAGMA table_info(upload_servers)`),
+    db.prepare(`PRAGMA table_info(repost_sources)`),
+    db.prepare(`PRAGMA table_info(repost_queue)`),
   ]);
 
   const alterStmts = [];
@@ -296,6 +304,24 @@ async function initSchema(db) {
   }
   if (!hasCol(srvCols, 'is_default')) {
     alterStmts.push(`ALTER TABLE upload_servers ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasCol(repostSrcCols, 'media_mode')) {
+    alterStmts.push(`ALTER TABLE repost_sources ADD COLUMN media_mode TEXT NOT NULL DEFAULT 'auto'`);
+  }
+  if (!hasCol(repostSrcCols, 'instant_mode')) {
+    alterStmts.push(`ALTER TABLE repost_sources ADD COLUMN instant_mode INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasCol(repostSrcCols, 'instant_seeded')) {
+    alterStmts.push(`ALTER TABLE repost_sources ADD COLUMN instant_seeded INTEGER NOT NULL DEFAULT 0`);
+  }
+  if (!hasCol(repostQCols, 'media_kind')) {
+    alterStmts.push(`ALTER TABLE repost_queue ADD COLUMN media_kind TEXT NOT NULL DEFAULT 'video'`);
+  }
+  if (!hasCol(repostQCols, 'image_urls_json')) {
+    alterStmts.push(`ALTER TABLE repost_queue ADD COLUMN image_urls_json TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!hasCol(repostQCols, 'instant_pending')) {
+    alterStmts.push(`ALTER TABLE repost_queue ADD COLUMN instant_pending INTEGER NOT NULL DEFAULT 0`);
   }
 
   for (const sql of alterStmts) {

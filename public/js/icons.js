@@ -49,6 +49,7 @@ export const icons = {
   flame: () => svg('<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>'),
   sparkles: () => svg('<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>'),
   video: () => svg('<rect x="2" y="5" width="14" height="14" rx="2.5"/><polygon points="23 7 16 12 23 17 23 7"/>', 'icon-mirror'),
+  image: () => svg('<rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>'),
   spinner: () => svg('<path d="M21 12a9 9 0 1 1-6.219-8.56"/>', 'icon-spin'),
   youtube: () => svg('<rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/>'),
   tiktok: () => svg('<path d="M14 3v11a4 4 0 1 1-4-4"/><path d="M14 6a5 5 0 0 0 5 5"/>'),

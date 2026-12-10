@@ -1826,8 +1826,11 @@ export function renderRepostView(state, lang, busyMap) {
                       const postingNow = busyMap.has(`repost-post:${s.id}`);
                       const retrying = busyMap.has(`repost-retry:${s.id}`);
                       const toggling = busyMap.has(`repost-pause:${s.id}`);
+                      const togglingInstant = busyMap.has(`repost-instant:${s.id}`);
                       const isPaused = s.status === 'paused';
-                      const dotColor = isPaused ? 'var(--am)' : 'var(--gr)';
+                      const isInstant = Number(s.instant_mode || 0) === 1;
+                      const mediaMode = s.media_mode || 'auto';
+                      const dotColor = isPaused ? 'var(--am)' : isInstant ? 'var(--ac2)' : 'var(--gr)';
                       const pm = getPlatformMeta(s.platform);
                       const previewItems = Array.isArray(s.preview_items) ? s.preview_items : [];
                       const queuedCount = Number(s.queued_count || 0);
@@ -1850,7 +1853,7 @@ export function renderRepostView(state, lang, busyMap) {
                         <div class="lr-cell lr-src">
                           <div>
                             <b>${esc(platformLabel(s.platform))} · ${esc(t(`sort_${s.sort_order || 'newest'}`))}</b>
-                            <span class="ltr tabular">${srcSlots.map((x) => esc(formatTime12h(x))).join(', ') || '-'} · ≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m</span>
+                            <span class="ltr tabular">${srcSlots.map((x) => esc(formatTime12h(x))).join(', ') || '-'} · ≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m · ${esc(t(`mediaShort_${mediaMode}`))}</span>
                           </div>
                         </div>
                         <div class="lr-cell lr-stat">
@@ -1866,6 +1869,11 @@ export function renderRepostView(state, lang, busyMap) {
 
                       <div class="rp-sub-bar">
                         <div class="row-start" style="flex-wrap:wrap">
+                          <button type="button" class="rp-instant-btn ${isInstant ? 'on' : ''}" data-action="toggle-repost-instant" data-id="${s.id}" data-instant="${isInstant ? '1' : '0'}" ${togglingInstant ? 'disabled' : ''}>
+                            ${togglingInstant ? icons.spinner() : icons.bolt()}
+                            <span>${esc(isInstant ? t('instantOnBadge') : t('instantModeLabel'))}</span>
+                            <span class="rp-instant-pill">${esc(isInstant ? 'ON' : 'OFF')}</span>
+                          </button>
                           <button type="button" class="btn sm acc" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
                             ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
                           </button>
@@ -1900,13 +1908,17 @@ export function renderRepostView(state, lang, busyMap) {
                                    .map((it, idx) => {
                                      const vStr = formatCompactViews(it.view_count);
                                      const dStr = formatDurationSec(it.duration_sec);
+                                     const isPhotoItem = it.media_kind === 'photo';
                                      return `
                                    <div class="repost-mini-card">
                                      <span class="repost-mini-num ltr tabular">#${idx + 1}</span>
                                      ${it.thumbnail_url ? `<img src="${esc(it.thumbnail_url)}" alt="" class="repost-mini-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
                                      <div class="min-w-0" style="flex:1">
                                        <div class="repost-mini-title">${esc(it.title || it.video_id)}</div>
-                                       <div class="muted small-text ltr tabular">${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : ''].filter(Boolean).join(' · ')}</div>
+                                       <div class="muted small-text ltr tabular row-start" style="gap:5px">
+                                         <span class="rp-type-chip ${isPhotoItem ? 'photo' : 'video'}">${isPhotoItem ? icons.image() : icons.video()}${esc(t(isPhotoItem ? 'mediaKindPhoto' : 'mediaKindVideo'))}</span>
+                                         <span>${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : ''].filter(Boolean).join(' · ')}</span>
+                                       </div>
                                      </div>
                                    </div>`;
                                    })
@@ -2030,6 +2042,24 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
               </div>
             </div>
 
+            <div class="grp">
+              <label for="repostMediaModeSelect">${esc(t('repostMediaModeLabel'))}</label>
+              <select id="repostMediaModeSelect" class="select">
+                <option value="auto" data-icon="sparkles" data-tone="sky" ${(rf.media_mode || 'auto') === 'auto' ? 'selected' : ''}>${esc(t('media_auto'))}</option>
+                <option value="video_only" data-icon="video" data-tone="emerald" ${rf.media_mode === 'video_only' ? 'selected' : ''}>${esc(t('media_video_only'))}</option>
+                <option value="photo_only" data-icon="image" data-tone="amber" ${rf.media_mode === 'photo_only' ? 'selected' : ''}>${esc(t('media_photo_only'))}</option>
+              </select>
+            </div>
+
+            <button type="button" class="instant-card ${rf.instant_mode ? 'on' : ''}" data-action="wiz-toggle-instant" aria-pressed="${rf.instant_mode ? 'true' : 'false'}">
+              <div class="instant-card-ic">${icons.bolt()}</div>
+              <div class="instant-card-copy">
+                <b>${esc(t('instantModeLabel'))}</b>
+                <span>${esc(t('instantModeDesc'))}</span>
+              </div>
+              <span class="sw ${rf.instant_mode ? 'on' : ''}" aria-hidden="true"></span>
+            </button>
+
             <div class="sn">${icons.shield()}<span>${esc(t('ccFlowNote'))}</span></div>
           </section>
 
@@ -2109,9 +2139,11 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
               </div>
               <div class="grp">
                 <label for="repostCapInput">${esc(t('repostCapLabel'))}</label>
-                <input id="repostCapInput" type="number" min="1" max="30" class="field ltr tabular" value="${Number(rf.daily_cap ?? Math.max(1, slots.length || 3))}" />
+                <input id="repostCapInput" type="number" min="1" max="50" class="field ltr tabular" value="${Number(rf.daily_cap ?? Math.max(1, slots.length || 3))}" />
               </div>
             </div>
+
+            ${rf.instant_mode ? `<div class="sn" style="margin-bottom:10px">${icons.bolt()}<span>${esc(t('repostInstantFallbackNote'))}</span></div>` : ''}
 
             <div class="grp">
               <label for="repostCaptionModeSelect">${esc(t('repostCaptionModeLabel'))}</label>
@@ -2144,6 +2176,8 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
             <div class="server-select-box inf-rows">
               <div class="inf-row"><span>${esc(t('repostUrlLabel'))}</span><b class="ltr text-truncate" style="max-width:60%">${esc(rf.source_url || '-')}</b></div>
               <div class="inf-row"><span>${esc(t('repostTargetPageLabel'))}</span><b>${esc(pages.find((x) => String(x.id) === String(rf.page_id || pages[0]?.id))?.name || '-')}</b></div>
+              <div class="inf-row"><span>${esc(t('repostMediaModeLabel'))}</span><b>${esc(t(`mediaShort_${rf.media_mode || 'auto'}`))}</b></div>
+              <div class="inf-row"><span>${esc(t('instantModeLabel'))}</span><b>${esc(rf.instant_mode ? t('instantOnBadge') : t('instantOffLabel'))}</b></div>
               <div class="inf-row"><span>${esc(t('repostSlotsLabel'))}</span><b class="ltr tabular">${slots.map((x) => esc(formatTime12h(x))).join(', ')}</b></div>
               <div class="inf-row"><span>${esc(t('repostSortLabel'))}</span><b>${esc(t(`sort_${rf.sort_order || 'viral'}`))}</b></div>
             </div>
@@ -2200,12 +2234,16 @@ export function renderRepostQueueModal(modal, lang, busyMap) {
                          const canSkip = it.status === 'queued' || it.status === 'failed';
                          const canRequeue = it.status === 'skipped';
                          const busyItem = busyMap.has(`skip-repost-item:${it.id}`);
+                         const isPhotoItem = it.media_kind === 'photo';
                          return `
                        <div class="repost-queue-row">
                          ${it.thumbnail_url ? `<img src="${esc(it.thumbnail_url)}" alt="" class="repost-queue-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
                          <div class="min-w-0" style="flex:1">
                            <div class="repost-mini-title">${esc(it.title || it.video_id)}</div>
-                           <div class="muted small-text ltr tabular">${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : '', it.upload_date || ''].filter(Boolean).join(' · ')}</div>
+                           <div class="muted small-text ltr tabular row-start" style="gap:6px">
+                             <span class="rp-type-chip ${isPhotoItem ? 'photo' : 'video'}">${isPhotoItem ? icons.image() : icons.video()}${esc(t(isPhotoItem ? 'mediaKindPhoto' : 'mediaKindVideo'))}</span>
+                             <span>${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : '', it.upload_date || ''].filter(Boolean).join(' · ')}</span>
+                           </div>
                            ${it.fb_post_id ? `<div class="small-text ltr" style="color:var(--gr)">FB ID: ${esc(it.fb_post_id)}</div>` : ''}
                            ${it.error ? `<div class="field-error">${esc(it.error)}</div>` : ''}
                          </div>

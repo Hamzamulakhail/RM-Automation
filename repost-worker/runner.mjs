@@ -11,12 +11,12 @@ const JOB_ID = String(process.env.JOB_ID || '').trim();
 const JOB_TOKEN = String(process.env.JOB_TOKEN || '').trim();
 const RAW_CALLBACK_BASE = String(process.env.CALLBACK_BASE || '').trim().replace(/\/+$/, '');
 
-async function postCallback(callbackBase, path, body) {
+async function postCallback(callbackBase, path, body, jobToken = JOB_TOKEN) {
   const res = await fetch(`${callbackBase}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${JOB_TOKEN}`,
+      Authorization: `Bearer ${jobToken}`,
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(45_000),
@@ -26,6 +26,26 @@ async function postCallback(callbackBase, path, body) {
     throw new Error(data?.error || `Callback ${path} returned HTTP ${res.status}`);
   }
   return data;
+}
+
+function throwFbGraphError(res, data, cleanRelay) {
+  if (cleanRelay && data?.relayError) {
+    const err = new Error(`Upload Server error: ${data?.error?.message || `HTTP ${res.status}`}`);
+    err.httpStatus = res.status;
+    err.nonRetriable = false;
+    throw err;
+  }
+
+  const fbErr = data?.error || null;
+  const code = fbErr && typeof fbErr.code === 'number' ? fbErr.code : null;
+  const subcode = fbErr && typeof fbErr.error_subcode === 'number' ? fbErr.error_subcode : null;
+  const rawMsg = fbErr?.message || `Facebook Graph API HTTP ${res.status}`;
+  const err = new Error(code !== null ? `FB #${code}${subcode ? `.${subcode}` : ''}: ${rawMsg}` : rawMsg);
+  err.httpStatus = res.status;
+  err.fbCode = code;
+  err.fbSubcode = subcode;
+  err.nonRetriable = Boolean(code === 190 || code === 102 || (code !== null && code >= 200 && code <= 299));
+  throw err;
 }
 
 async function uploadVideoToFacebook({
@@ -69,27 +89,229 @@ async function uploadVideoToFacebook({
   });
 
   const data = await res.json().catch(() => ({}));
-  if (cleanRelay && data?.relayError) {
-    const err = new Error(`Upload Server error: ${data?.error?.message || `HTTP ${res.status}`}`);
-    err.httpStatus = res.status;
-    err.nonRetriable = false;
-    throw err;
-  }
-
   if (!res.ok || data?.error) {
-    const fbErr = data?.error || null;
-    const code = fbErr && typeof fbErr.code === 'number' ? fbErr.code : null;
-    const subcode = fbErr && typeof fbErr.error_subcode === 'number' ? fbErr.error_subcode : null;
-    const rawMsg = fbErr?.message || `Facebook Graph API HTTP ${res.status}`;
-    const err = new Error(code !== null ? `FB #${code}${subcode ? `.${subcode}` : ''}: ${rawMsg}` : rawMsg);
-    err.httpStatus = res.status;
-    err.fbCode = code;
-    err.fbSubcode = subcode;
-    err.nonRetriable = Boolean(code === 190 || code === 102 || (code !== null && code >= 200 && code <= 299));
-    throw err;
+    throwFbGraphError(res, data, cleanRelay);
   }
 
   return String(data.id || data.post_id || '');
+}
+
+async function uploadPhotoToFacebook({
+  fbPageId,
+  pageToken,
+  graphVersion = 'v21.0',
+  fullPath,
+  filename,
+  mimeType = 'image/jpeg',
+  caption = '',
+  published = true,
+  uploadRelayUrl = '',
+  uploadRelaySecret = '',
+}) {
+  const blob = await fs.openAsBlob(fullPath, { type: mimeType || 'image/jpeg' });
+  const form = new FormData();
+  form.append('source', blob, filename);
+  if (published === false) {
+    form.append('published', 'false');
+  } else if (caption) {
+    form.append('caption', caption);
+  }
+
+  const cleanRelay = uploadRelayUrl ? validateSourceUrl(uploadRelayUrl, { requireHttps: true }) : '';
+  const headers = {};
+  let targetUrl = '';
+
+  if (cleanRelay) {
+    targetUrl = cleanRelay;
+    form.append('fbPageId', fbPageId);
+    form.append('graphVersion', graphVersion);
+    form.append('mediaType', 'photo');
+    headers['X-FB-Page-Token'] = pageToken;
+    if (uploadRelaySecret) {
+      headers.Authorization = `Bearer ${uploadRelaySecret}`;
+    }
+  } else {
+    targetUrl = `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(fbPageId)}/photos`;
+    form.append('access_token', pageToken);
+  }
+
+  const res = await fetch(targetUrl, {
+    method: 'POST',
+    headers,
+    body: form,
+    signal: AbortSignal.timeout(120_000),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.error) {
+    throwFbGraphError(res, data, cleanRelay);
+  }
+
+  if (published === false) {
+    return String(data.id || '');
+  }
+  return String(data.post_id || data.id || '');
+}
+
+async function uploadPhotoAlbumToFacebook({
+  fbPageId,
+  pageToken,
+  graphVersion = 'v21.0',
+  files = [],
+  caption = '',
+  uploadRelayUrl = '',
+  uploadRelaySecret = '',
+}) {
+  if (!Array.isArray(files) || !files.length) {
+    throw new Error('No photos to upload');
+  }
+  if (files.length === 1) {
+    return await uploadPhotoToFacebook({
+      fbPageId,
+      pageToken,
+      graphVersion,
+      fullPath: files[0].fullPath,
+      filename: files[0].filename,
+      mimeType: files[0].mimeType,
+      caption,
+      published: true,
+      uploadRelayUrl,
+      uploadRelaySecret,
+    });
+  }
+
+  const mediaFbIds = [];
+  for (const file of files.slice(0, 10)) {
+    const id = await uploadPhotoToFacebook({
+      fbPageId,
+      pageToken,
+      graphVersion,
+      fullPath: file.fullPath,
+      filename: file.filename,
+      mimeType: file.mimeType,
+      caption: '',
+      published: false,
+      uploadRelayUrl,
+      uploadRelaySecret,
+    });
+    if (id) mediaFbIds.push(id);
+  }
+  if (!mediaFbIds.length) {
+    throw new Error('Failed to stage album photos on Facebook.');
+  }
+
+  const form = new FormData();
+  if (caption) form.append('message', caption);
+  mediaFbIds.forEach((id, idx) => {
+    form.append(`attached_media[${idx}]`, JSON.stringify({ media_fbid: id }));
+  });
+
+  const cleanRelay = uploadRelayUrl ? validateSourceUrl(uploadRelayUrl, { requireHttps: true }) : '';
+  const headers = {};
+  let targetUrl = '';
+
+  if (cleanRelay) {
+    targetUrl = cleanRelay;
+    form.append('fbPageId', fbPageId);
+    form.append('graphVersion', graphVersion);
+    form.append('mediaType', 'feed');
+    headers['X-FB-Page-Token'] = pageToken;
+    if (uploadRelaySecret) {
+      headers.Authorization = `Bearer ${uploadRelaySecret}`;
+    }
+  } else {
+    targetUrl = `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(fbPageId)}/feed`;
+    form.append('access_token', pageToken);
+  }
+
+  const res = await fetch(targetUrl, {
+    method: 'POST',
+    headers,
+    body: form,
+    signal: AbortSignal.timeout(120_000),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.error) {
+    throwFbGraphError(res, data, cleanRelay);
+  }
+
+  return String(data.id || '');
+}
+
+async function runRepostDownloadAndUpload(callbackBase, claim, jobId, jobToken) {
+  try {
+    const dl = await downloadVideoToTemp({
+      url: claim.item.video_url,
+      maxDurationSec: Number(claim.source.max_duration_sec || 300),
+      mediaMode: claim.source.media_mode || 'auto',
+      expectedKind: claim.item.media_kind || '',
+    });
+    try {
+      const caption = buildRepostCaption(
+        claim.item.title,
+        claim.source.caption_mode,
+        claim.source.custom_caption,
+        dl.meta
+      );
+      const safeSlug = String(claim.item.video_id || 'repost').replace(/[^a-zA-Z0-9_-]/g, '');
+      let fbPostId = '';
+      if (dl.kind === 'photo') {
+        const namedFiles = (dl.files || []).map((f, idx) => ({
+          ...f,
+          filename: `${safeSlug}_${idx}.${f.ext || 'jpg'}`,
+        }));
+        fbPostId = await uploadPhotoAlbumToFacebook({
+          fbPageId: claim.page.fb_page_id,
+          pageToken: claim.page.page_token,
+          graphVersion: claim.graph_version || 'v21.0',
+          files: namedFiles,
+          caption,
+          uploadRelayUrl: claim.page.upload_relay_url || '',
+          uploadRelaySecret: claim.page.upload_relay_secret || '',
+        });
+      } else {
+        fbPostId = await uploadVideoToFacebook({
+          fbPageId: claim.page.fb_page_id,
+          pageToken: claim.page.page_token,
+          graphVersion: claim.graph_version || 'v21.0',
+          fullPath: dl.fullPath,
+          filename: `${safeSlug}.mp4`,
+          description: caption,
+          uploadRelayUrl: claim.page.upload_relay_url || '',
+          uploadRelaySecret: claim.page.upload_relay_secret || '',
+        });
+      }
+
+      await postCallback(
+        callbackBase,
+        '/api/repost/runner/complete',
+        {
+          job_id: jobId,
+          ok: true,
+          fb_post_id: fbPostId,
+        },
+        jobToken
+      );
+      console.log(`Reposted ${dl.kind || 'video'} ${claim.item.video_id} -> FB ${fbPostId}`);
+    } finally {
+      await fsp.rm(dl.tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  } catch (jobErr) {
+    await postCallback(
+      callbackBase,
+      '/api/repost/runner/complete',
+      {
+        job_id: jobId,
+        ok: false,
+        error: jobErr?.message || 'Runner execution failed',
+        skipped: Boolean(jobErr?.skipItem),
+        non_retriable: Boolean(jobErr?.nonRetriable || jobErr?.statusCode === 400 || jobErr?.statusCode === 413),
+      },
+      jobToken
+    ).catch(() => {});
+    throw jobErr;
+  }
 }
 
 async function main() {
@@ -100,58 +322,41 @@ async function main() {
   const callbackBase = validateSourceUrl(RAW_CALLBACK_BASE, { requireHttps: true }).replace(/\/+$/, '');
   const claim = await postCallback(callbackBase, '/api/repost/runner/claim', { job_id: JOB_ID });
 
+  if (claim.job_type === 'repost') {
+    await runRepostDownloadAndUpload(callbackBase, claim, JOB_ID, JOB_TOKEN);
+    return;
+  }
+
   try {
     if (claim.job_type === 'sync') {
+      const effectiveSort =
+        Number(claim.source.instant_mode || 0) === 1 && Number(claim.source.instant_seeded || 0) === 1
+          ? 'newest'
+          : claim.source.sort_order || 'newest';
       const list = await fetchVideoList({
         url: claim.source.source_url,
         platform: claim.source.platform || 'auto',
-        sort: claim.source.sort_order || 'newest',
+        sort: effectiveSort,
         maxItems: 50,
         maxDurationSec: Number(claim.source.max_duration_sec || 300),
         onlyShorts: claim.source.platform === 'youtube' && String(claim.source.source_url || '').includes('/shorts'),
+        mediaMode: claim.source.media_mode || 'auto',
       });
-      await postCallback(callbackBase, '/api/repost/runner/complete', {
+      const syncRes = await postCallback(callbackBase, '/api/repost/runner/complete', {
         job_id: JOB_ID,
         ok: true,
+        supports_inline_repost: true,
         channelTitle: list.channelTitle || '',
         items: list.items || [],
       });
-      console.log(`Synced ${list.items?.length || 0} video(s).`);
-      return;
-    }
+      console.log(`Synced ${list.items?.length || 0} item(s).`);
 
-    if (claim.job_type === 'repost') {
-      const dl = await downloadVideoToTemp({
-        url: claim.item.video_url,
-        maxDurationSec: Number(claim.source.max_duration_sec || 300),
-      });
-      try {
-        const caption = buildRepostCaption(
-          claim.item.title,
-          claim.source.caption_mode,
-          claim.source.custom_caption,
-          dl.meta
-        );
-        const safeSlug = String(claim.item.video_id || 'repost').replace(/[^a-zA-Z0-9_-]/g, '');
-        const fbPostId = await uploadVideoToFacebook({
-          fbPageId: claim.page.fb_page_id,
-          pageToken: claim.page.page_token,
-          graphVersion: claim.graph_version || 'v21.0',
-          fullPath: dl.fullPath,
-          filename: `${safeSlug}.mp4`,
-          description: caption,
-          uploadRelayUrl: claim.page.upload_relay_url || '',
-          uploadRelaySecret: claim.page.upload_relay_secret || '',
+      const inlineJobs = Array.isArray(syncRes?.immediate_reposts) ? syncRes.immediate_reposts : [];
+      for (const rep of inlineJobs) {
+        if (!rep?.job_id || !rep?.job_token || !rep?.claim) continue;
+        await runRepostDownloadAndUpload(callbackBase, rep.claim, rep.job_id, rep.job_token).catch((err) => {
+          console.error(`Inline instant repost failed (${rep.claim?.item?.video_id}): ${err?.message || err}`);
         });
-
-        await postCallback(callbackBase, '/api/repost/runner/complete', {
-          job_id: JOB_ID,
-          ok: true,
-          fb_post_id: fbPostId,
-        });
-        console.log(`Reposted video ${claim.item.video_id} -> FB ${fbPostId}`);
-      } finally {
-        await fsp.rm(dl.tmpDir, { recursive: true, force: true }).catch(() => {});
       }
       return;
     }
@@ -162,6 +367,7 @@ async function main() {
       job_id: JOB_ID,
       ok: false,
       error: jobErr?.message || 'Runner execution failed',
+      skipped: Boolean(jobErr?.skipItem),
       non_retriable: Boolean(jobErr?.nonRetriable || jobErr?.statusCode === 400 || jobErr?.statusCode === 413),
     }).catch(() => {});
     throw jobErr;

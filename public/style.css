@@ -2069,6 +2069,145 @@ html[dir="rtl"] .rp-sub-bar {
   white-space: nowrap;
 }
 
+.rp-instant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ln2);
+  background: var(--card2);
+  color: var(--mu);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.rp-instant-btn:hover:not(:disabled) {
+  border-color: var(--ac);
+  color: var(--ink);
+}
+
+.rp-instant-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.rp-instant-btn .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.rp-instant-pill {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--mu);
+}
+
+.rp-instant-btn.on {
+  border-color: color-mix(in oklab, var(--ac2) 55%, transparent);
+  background: color-mix(in oklab, var(--ac2) 14%, transparent);
+  color: var(--ac2);
+}
+
+.rp-instant-btn.on .rp-instant-pill {
+  background: var(--ac2);
+  color: #06131a;
+}
+
+.rp-type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--mu);
+}
+
+.rp-type-chip .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.rp-type-chip.photo {
+  background: color-mix(in oklab, var(--am) 16%, transparent);
+  color: var(--am);
+}
+
+.rp-type-chip.video {
+  background: color-mix(in oklab, var(--bl) 15%, transparent);
+  color: var(--bl);
+}
+
+.instant-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--ln2);
+  background: var(--card2);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  margin-bottom: 12px;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.instant-card:hover {
+  border-color: var(--ac);
+}
+
+.instant-card.on {
+  border-color: color-mix(in oklab, var(--ac2) 55%, transparent);
+  background: color-mix(in oklab, var(--ac2) 10%, var(--card2));
+}
+
+.instant-card-ic {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  color: var(--mu);
+  flex-shrink: 0;
+}
+
+.instant-card.on .instant-card-ic {
+  background: color-mix(in oklab, var(--ac2) 20%, transparent);
+  color: var(--ac2);
+}
+
+.instant-card-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.instant-card-copy b {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.instant-card-copy span {
+  font-size: 11.5px;
+  color: var(--mu);
+  line-height: 1.45;
+}
+
 /* ==========================================================================
    Settings View
    ========================================================================== */

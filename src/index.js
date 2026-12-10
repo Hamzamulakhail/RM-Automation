@@ -2342,7 +2342,7 @@ async function handleListRepostSources(env, auth) {
       .bind(...scope.params)
       .all(),
     env.DB.prepare(
-      `SELECT rq.id, rq.source_id, rq.video_id, rq.video_url, rq.title, rq.view_count, rq.duration_sec, rq.thumbnail_url, rq.status, rq.attempts, rq.error
+      `SELECT rq.id, rq.source_id, rq.video_id, rq.video_url, rq.title, rq.view_count, rq.duration_sec, rq.thumbnail_url, rq.media_kind, rq.instant_pending, rq.status, rq.attempts, rq.error
        FROM repost_queue rq
        WHERE ${qScope.sql} AND rq.status IN ('queued', 'posting')
        ORDER BY rq.sort_rank ASC, rq.id ASC
@@ -2369,6 +2369,9 @@ async function handleListRepostSources(env, auth) {
     }
     return {
       ...s,
+      media_mode: ['auto', 'video_only', 'photo_only'].includes(s.media_mode) ? s.media_mode : 'auto',
+      instant_mode: Number(s.instant_mode || 0),
+      instant_seeded: Number(s.instant_seeded || 0),
       upload_relay_url: isAdmin ? s.upload_relay_url || '' : '',
       upload_server_name: isAdmin ? s.upload_server_name || '' : '',
       effective_relay_url: isAdmin ? s.effective_relay_url || '' : '',
@@ -2410,6 +2413,9 @@ async function handleCreateRepostSource(request, env, auth) {
   const name = deriveRepostSourceName(sourceUrl, body.name);
   const sortOrder = ['oldest', 'newest', 'viral'].includes(body.sort_order) ? body.sort_order : 'newest';
   const maxDurationSec = Math.max(15, Math.min(600, Math.round(Number(body.max_duration_sec || 300))));
+  const allowedMediaModes = new Set(['auto', 'video_only', 'photo_only']);
+  const mediaMode = allowedMediaModes.has(body.media_mode) ? body.media_mode : 'auto';
+  const instantMode = body.instant_mode === true || Number(body.instant_mode) === 1 ? 1 : 0;
   const allowedCaptions = new Set(['clean_original', 'original', 'custom_only', 'original_plus_custom']);
   const captionMode = allowedCaptions.has(body.caption_mode) ? body.caption_mode : 'clean_original';
   const customCaption = typeof body.custom_caption === 'string' ? body.custom_caption.trim().slice(0, 2000) : '';
@@ -2419,16 +2425,22 @@ async function handleCreateRepostSource(request, env, auth) {
       ? body.timezone.trim()
       : ownedPage.timezone || 'America/New_York';
   const jitter = body.jitter_minutes != null ? Math.max(0, Math.min(45, Math.round(Number(body.jitter_minutes)))) : 10;
-  const dailyCap = body.daily_cap != null ? Math.max(1, Math.min(30, Math.round(Number(body.daily_cap)))) : Math.max(1, slots.length);
+  const dailyCap =
+    body.daily_cap != null
+      ? Math.max(1, Math.min(50, Math.round(Number(body.daily_cap))))
+      : instantMode === 1
+        ? 25
+        : Math.max(1, slots.length);
   const status = body.status === 'paused' ? 'paused' : 'active';
   const nowIso = new Date().toISOString();
 
   const insertRes = await env.DB.prepare(
     `INSERT INTO repost_sources (
        license_id, page_id, name, platform, source_url, sort_order, max_duration_sec,
+       media_mode, instant_mode, instant_seeded,
        caption_mode, custom_caption, slots, timezone, jitter_minutes, daily_cap, status,
        created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       auth.licenseId,
@@ -2438,6 +2450,8 @@ async function handleCreateRepostSource(request, env, auth) {
       sourceUrl,
       sortOrder,
       maxDurationSec,
+      mediaMode,
+      instantMode,
       captionMode,
       customCaption,
       JSON.stringify(slots),
@@ -2464,8 +2478,8 @@ async function handleCreateRepostSource(request, env, auth) {
     licenseId: auth.licenseId,
     level: 'info',
     eventType: 'repost_source_created',
-    message: `Added Repost source "${name}" (${sortOrder}) -> Page "${ownedPage.name}"`,
-    details: { sourceId: newId, sourceUrl, sortOrder },
+    message: `Added Repost source "${name}" (${sortOrder}, ${mediaMode}${instantMode ? ', Instant' : ''}) -> Page "${ownedPage.name}"`,
+    details: { sourceId: newId, sourceUrl, sortOrder, mediaMode, instantMode },
   });
 
   return jsonResponse({ id: newId, source: created, sync: syncResult }, 201);
@@ -2507,6 +2521,25 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
     body.max_duration_sec != null
       ? Math.max(15, Math.min(600, Math.round(Number(body.max_duration_sec))))
       : existing.max_duration_sec;
+  const allowedMediaModes = new Set(['auto', 'video_only', 'photo_only']);
+  const mediaMode = allowedMediaModes.has(body.media_mode)
+    ? body.media_mode
+    : allowedMediaModes.has(existing.media_mode)
+      ? existing.media_mode
+      : 'auto';
+  const prevInstantMode = Number(existing.instant_mode || 0);
+  const instantMode = Object.prototype.hasOwnProperty.call(body, 'instant_mode')
+    ? body.instant_mode === true || Number(body.instant_mode) === 1
+      ? 1
+      : 0
+    : prevInstantMode;
+  const instantTurnedOn = prevInstantMode === 0 && instantMode === 1;
+  const instantSeeded = instantTurnedOn
+    ? existing.last_checked_at
+      ? 1
+      : 0
+    : Number(existing.instant_seeded || 0);
+
   const allowedCaptions = new Set(['clean_original', 'original', 'custom_only', 'original_plus_custom']);
   const captionMode = allowedCaptions.has(body.caption_mode) ? body.caption_mode : existing.caption_mode;
   const customCaption =
@@ -2526,20 +2559,23 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
   const jitter =
     body.jitter_minutes != null ? Math.max(0, Math.min(45, Math.round(Number(body.jitter_minutes)))) : existing.jitter_minutes;
   const dailyCap =
-    body.daily_cap != null ? Math.max(1, Math.min(30, Math.round(Number(body.daily_cap)))) : existing.daily_cap;
+    body.daily_cap != null ? Math.max(1, Math.min(50, Math.round(Number(body.daily_cap)))) : existing.daily_cap;
   const status = ['active', 'paused', 'needs_attention'].includes(body.status) ? body.status : existing.status;
   const lastError = status === 'active' ? null : existing.last_error;
   const nowIso = new Date().toISOString();
 
+  const mediaModeChanged = mediaMode !== (existing.media_mode || 'auto');
   const needsQueueRebuild =
     sourceUrl !== existing.source_url ||
     sortOrder !== existing.sort_order ||
-    maxDurationSec !== Number(existing.max_duration_sec);
+    maxDurationSec !== Number(existing.max_duration_sec) ||
+    mediaModeChanged;
 
   const stmts = [
     env.DB.prepare(
       `UPDATE repost_sources SET
          page_id = ?, name = ?, platform = ?, source_url = ?, sort_order = ?, max_duration_sec = ?,
+         media_mode = ?, instant_mode = ?, instant_seeded = ?,
          caption_mode = ?, custom_caption = ?, slots = ?, timezone = ?, jitter_minutes = ?, daily_cap = ?,
          status = ?, last_error = ?, updated_at = ?
        WHERE id = ?`
@@ -2550,6 +2586,9 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
       sourceUrl,
       sortOrder,
       maxDurationSec,
+      mediaMode,
+      instantMode,
+      instantSeeded,
       captionMode,
       customCaption,
       JSON.stringify(slots),
@@ -2572,7 +2611,7 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
   await env.DB.batch(stmts);
 
   let syncResult = null;
-  if (needsQueueRebuild) {
+  if (needsQueueRebuild || (instantTurnedOn && status === 'active')) {
     const updated = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(sourceId).first();
     if (updated) {
       syncResult = await syncRepostSource(env, updated, {
@@ -2581,7 +2620,7 @@ async function handleUpdateRepostSource(request, env, auth, sourceId) {
     }
   }
 
-  return jsonResponse({ ok: true, sync: syncResult });
+  return jsonResponse({ ok: true, instant_mode: instantMode, media_mode: mediaMode, sync: syncResult });
 }
 
 async function handleDeleteRepostSource(env, auth, sourceId) {
@@ -2622,7 +2661,7 @@ async function handleGetRepostQueue(env, auth, sourceId) {
 
   const itemsRes = await env.DB.prepare(
     `SELECT id, source_id, video_id, video_url, title, view_count, duration_sec, upload_date, thumbnail_url,
-            status, attempts, next_attempt_utc, fb_post_id, error, sort_rank, created_at, posted_at
+            media_kind, instant_pending, status, attempts, next_attempt_utc, fb_post_id, error, sort_rank, created_at, posted_at
      FROM repost_queue
      WHERE source_id = ?
      ORDER BY

@@ -52,6 +52,8 @@ function createEmptyRepostForm(firstPageId = '') {
     page_id: firstPageId ? String(firstPageId) : '',
     sort_order: 'viral',
     max_duration_sec: 300,
+    media_mode: 'auto',
+    instant_mode: false,
     caption_mode: 'clean_original',
     custom_caption: '',
     slots: ['09:00', '15:00', '21:00'],
@@ -755,6 +757,8 @@ function syncRepostWizardInputs() {
   if (sortEl) rf.sort_order = sortEl.value || rf.sort_order;
   const durEl = document.getElementById('repostDurationSelect');
   if (durEl) rf.max_duration_sec = Number(durEl.value || rf.max_duration_sec || 300);
+  const mediaModeEl = document.getElementById('repostMediaModeSelect');
+  if (mediaModeEl) rf.media_mode = mediaModeEl.value || rf.media_mode || 'auto';
   const capModeEl = document.getElementById('repostCaptionModeSelect');
   if (capModeEl) rf.caption_mode = capModeEl.value || rf.caption_mode;
   const customCapEl = document.getElementById('repostCustomCaptionInput');
@@ -804,6 +808,8 @@ function resetRepostWizard(editingSource = null) {
       page_id: String(editingSource.page_id || firstPageId || ''),
       sort_order: editingSource.sort_order || 'viral',
       max_duration_sec: Number(editingSource.max_duration_sec || 300),
+      media_mode: editingSource.media_mode || 'auto',
+      instant_mode: Number(editingSource.instant_mode || 0) === 1,
       caption_mode: editingSource.caption_mode || 'clean_original',
       custom_caption: editingSource.custom_caption || '',
       slots: Array.isArray(parsedSlots) && parsedSlots.length > 0 ? parsedSlots : ['09:00', '15:00', '21:00'],
@@ -1830,6 +1836,13 @@ function bindEvents() {
         syncRepostWizardInputs();
         state.repostWizard.form.sort_order = el.dataset.val || 'viral';
         render();
+      } else if (action === 'wiz-toggle-instant') {
+        syncRepostWizardInputs();
+        state.repostWizard.form.instant_mode = !state.repostWizard.form.instant_mode;
+        if (state.repostWizard.form.instant_mode && !state.repostWizard.form.editingId && Number(state.repostWizard.form.daily_cap) === 3) {
+          state.repostWizard.form.daily_cap = 25;
+        }
+        render();
       } else if (action === 'wiz-pick-page') {
         syncRepostWizardInputs();
         state.repostWizard.form.page_id = String(el.dataset.val || '');
@@ -1943,6 +1956,30 @@ function bindEvents() {
           showToast(err.message);
         } finally {
           state.busy.delete(`repost-pause:${id}`);
+          render();
+        }
+      } else if (action === 'toggle-repost-instant') {
+        const currentlyOn = el.dataset.instant === '1';
+        const nextInstant = currentlyOn ? 0 : 1;
+        state.busy.add(`repost-instant:${id}`);
+        render();
+        try {
+          const srcObj = state.repostSources.find((x) => x.id === id);
+          const bodyObj = { instant_mode: nextInstant };
+          if (nextInstant === 1 && srcObj && Number(srcObj.daily_cap || 3) <= 3) {
+            bodyObj.daily_cap = 25;
+          }
+          const res = await api(`/api/repost/sources/${id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(bodyObj),
+          });
+          await loadRepostSources();
+          if (res?.sync?.dispatched) scheduleRepostCloudRefresh();
+          showToast(t(nextInstant === 1 ? 'instantSavedToastOn' : 'instantSavedToastOff'));
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          state.busy.delete(`repost-instant:${id}`);
           render();
         }
       } else if (action === 'retry-repost-failed') {
@@ -2504,6 +2541,11 @@ function bindEvents() {
     render();
   });
 
+  document.getElementById('repostMediaModeSelect')?.addEventListener('change', () => {
+    syncRepostWizardInputs();
+    render();
+  });
+
   document.getElementById('repostCaptionModeSelect')?.addEventListener('change', () => {
     syncRepostWizardInputs();
     render();
@@ -2536,11 +2578,13 @@ function bindEvents() {
         page_id: Number(rf.page_id || state.dashboard?.pages?.[0]?.id),
         sort_order: rf.sort_order || 'viral',
         max_duration_sec: Number(rf.max_duration_sec || 300),
+        media_mode: rf.media_mode || 'auto',
+        instant_mode: rf.instant_mode ? 1 : 0,
         caption_mode: rf.caption_mode || 'clean_original',
         custom_caption: (rf.custom_caption || '').trim(),
         slots: Array.isArray(rf.slots) && rf.slots.length > 0 ? rf.slots : ['09:00', '15:00', '21:00'],
         jitter_minutes: Number(rf.jitter_minutes ?? 10),
-        daily_cap: Number(rf.daily_cap ?? 3),
+        daily_cap: Number(rf.daily_cap ?? (rf.instant_mode ? 25 : 3)),
         status: rf.status || 'active',
       };
       let saveRes = null;

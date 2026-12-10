@@ -107,6 +107,296 @@ export async function runYtDlp(args, { timeoutMs = 120_000, maxBuffer = 25 * 102
   });
 }
 
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif', 'bmp']);
+
+export function isTikTokPhotoUrl(rawUrl) {
+  return /tiktok\.com\/.*\/photo\/\d+/i.test(String(rawUrl || ''));
+}
+
+export function classifyMediaEntry(entry, rawUrl = '') {
+  const url = String(entry?.webpage_url || entry?.url || rawUrl || '');
+  if (isTikTokPhotoUrl(url)) return 'photo';
+  if (entry?.media_kind === 'photo' || entry?._type === 'image') return 'photo';
+
+  const ext = String(entry?.ext || '').toLowerCase().replace(/^\./, '');
+  if (ext && IMAGE_EXTENSIONS.has(ext)) return 'photo';
+
+  if (
+    (Array.isArray(entry?.image_post_info?.images) && entry.image_post_info.images.length > 0) ||
+    (Array.isArray(entry?.imagePost?.images) && entry.imagePost.images.length > 0) ||
+    (Array.isArray(entry?.images) && entry.images.length > 0)
+  ) {
+    return 'photo';
+  }
+
+  const formats = Array.isArray(entry?.formats) ? entry.formats : [];
+  if (formats.length > 0) {
+    const hasVideoFormat = formats.some((f) => {
+      if (!f) return false;
+      const fExt = String(f.ext || '').toLowerCase();
+      if (IMAGE_EXTENSIONS.has(fExt)) return false;
+      return Boolean(f.vcodec && f.vcodec !== 'none');
+    });
+    if (!hasVideoFormat) return 'photo';
+  } else if (entry?.vcodec === 'none') {
+    return 'photo';
+  }
+
+  return 'video';
+}
+
+function pickBestUrlFromList(list) {
+  if (!Array.isArray(list) || !list.length) return '';
+  const cleaned = list.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim())).map((u) => u.trim());
+  if (!cleaned.length) return '';
+  const preferred =
+    cleaned.find((u) => /\.(jpe?g|png)(?:$|[?#])/i.test(u)) ||
+    cleaned.find((u) => !/\.(heic|heif|avif)(?:$|[?#])/i.test(u)) ||
+    cleaned[0];
+  return preferred || '';
+}
+
+export function extractEntryImageUrls(meta) {
+  const found = [];
+  const pushUrl = (candidate) => {
+    const u = typeof candidate === 'string' ? candidate.trim() : '';
+    if (!u || !/^https?:\/\//i.test(u)) return;
+    try {
+      const safe = validateSourceUrl(u);
+      if (!found.includes(safe)) found.push(safe);
+    } catch {
+      // ignore invalid URL
+    }
+  };
+
+  const handleImageObj = (img) => {
+    if (!img) return;
+    if (typeof img === 'string') return pushUrl(img);
+    const list =
+      img?.imageURL?.urlList ||
+      img?.imageURL?.url_list ||
+      img?.display_image?.url_list ||
+      img?.displayImage?.urlList ||
+      img?.url_list ||
+      img?.urlList;
+    const best = pickBestUrlFromList(list);
+    if (best) return pushUrl(best);
+    if (img.url) pushUrl(img.url);
+    if (img.src) pushUrl(img.src);
+  };
+
+  const candidates = [
+    meta?.image_post_info?.images,
+    meta?.imagePost?.images,
+    meta?.images,
+  ];
+  for (const arr of candidates) {
+    if (Array.isArray(arr)) {
+      for (const item of arr) handleImageObj(item);
+    }
+  }
+
+  return found.slice(0, 10);
+}
+
+function findNestedImagePostUrls(obj, depth = 0) {
+  if (!obj || typeof obj !== 'object' || depth > 8) return [];
+  if (Array.isArray(obj?.imagePost?.images) && obj.imagePost.images.length) {
+    return extractEntryImageUrls(obj);
+  }
+  if (Array.isArray(obj?.image_post_info?.images) && obj.image_post_info.images.length) {
+    return extractEntryImageUrls(obj);
+  }
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === 'object') {
+      const res = findNestedImagePostUrls(val, depth + 1);
+      if (res.length) return res;
+    }
+  }
+  return [];
+}
+
+export function extractTikTokImagesFromHtml(html) {
+  const raw = String(html || '');
+  if (!raw) return [];
+
+  const scriptPatterns = [
+    /<script[^>]*id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i,
+    /<script[^>]*id=["']SIGI_STATE["'][^>]*>([\s\S]*?)<\/script>/i,
+  ];
+  for (const re of scriptPatterns) {
+    const m = re.exec(raw);
+    if (m && m[1]) {
+      try {
+        const parsed = JSON.parse(m[1].trim());
+        const urls = findNestedImagePostUrls(parsed);
+        if (urls.length) return urls;
+      } catch {
+        // try next pattern
+      }
+    }
+  }
+
+  const ogUrls = [];
+  const ogRe = /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["'][^>]*>/gi;
+  let match;
+  while ((match = ogRe.exec(raw)) !== null) {
+    const candidate = match[1].replace(/&amp;/g, '&').trim();
+    if (/^https?:\/\//i.test(candidate) && !/avatar|icon|logo/i.test(candidate)) {
+      try {
+        const safe = validateSourceUrl(candidate);
+        if (!ogUrls.includes(safe)) ogUrls.push(safe);
+      } catch {
+        // ignore invalid og url
+      }
+    }
+  }
+  return ogUrls.slice(0, 10);
+}
+
+export async function fetchTikTokPhotoUrls(sourceUrl) {
+  const safeUrl = validateSourceUrl(sourceUrl);
+  const res = await fetch(safeUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) return [];
+  const html = await res.text();
+  return extractTikTokImagesFromHtml(html);
+}
+
+function detectImageMagic(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: 'jpg', mimeType: 'image/jpeg', fbCompatible: true };
+  }
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { ext: 'png', mimeType: 'image/png', fbCompatible: true };
+  }
+  if (buf.subarray(0, 4).toString('ascii') === 'GIF8') {
+    return { ext: 'gif', mimeType: 'image/gif', fbCompatible: true };
+  }
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return { ext: 'webp', mimeType: 'image/webp', fbCompatible: false };
+  }
+  if (buf.subarray(4, 8).toString('ascii') === 'ftyp') {
+    const brand = buf.subarray(8, 12).toString('ascii').toLowerCase();
+    if (['heic', 'heix', 'hevc', 'mif1', 'msf1', 'avif', 'avis'].includes(brand)) {
+      return { ext: brand.startsWith('avif') ? 'avif' : 'heic', mimeType: `image/${brand}`, fbCompatible: false };
+    }
+  }
+  return null;
+}
+
+async function downloadValidatedImage(imgUrl, outDir, index) {
+  const safeUrl = validateSourceUrl(imgUrl);
+  const res = await fetch(safeUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      Accept: 'image/jpeg,image/png,image/webp,image/*,*/*;q=0.8',
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Image fetch HTTP ${res.status}`);
+
+  const arrBuf = await res.arrayBuffer();
+  const buf = Buffer.from(arrBuf);
+  if (buf.length < 1024 || buf.length > 25 * 1024 * 1024) {
+    throw new Error('Downloaded image size is invalid');
+  }
+
+  const detected = detectImageMagic(buf);
+  const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+  if (!detected && !contentType.startsWith('image/')) {
+    throw new Error('Downloaded response is not a valid image');
+  }
+
+  const rawExt = detected?.ext || (contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg');
+  const rawName = `photo_${index}.${rawExt}`;
+  const rawPath = path.join(outDir, rawName);
+  await fsp.writeFile(rawPath, buf);
+
+  if (detected && detected.fbCompatible) {
+    return {
+      fullPath: rawPath,
+      filename: rawName,
+      ext: detected.ext,
+      mimeType: detected.mimeType,
+      size: buf.length,
+    };
+  }
+
+  const jpgName = `photo_${index}.jpg`;
+  const jpgPath = path.join(outDir, jpgName);
+  try {
+    await execFileAsync(
+      'ffmpeg',
+      ['-y', '-loglevel', 'error', '-i', rawPath, '-frames:v', '1', '-q:v', '2', jpgPath],
+      { shell: false, timeout: 25_000 }
+    );
+    const stat = await fsp.stat(jpgPath);
+    if (stat.size >= 1024) {
+      await fsp.rm(rawPath, { force: true }).catch(() => {});
+      return {
+        fullPath: jpgPath,
+        filename: jpgName,
+        ext: 'jpg',
+        mimeType: 'image/jpeg',
+        size: stat.size,
+      };
+    }
+  } catch {
+    // Fallback below if ffmpeg conversion fails
+  }
+
+  if (detected?.ext === 'webp' || rawExt === 'webp') {
+    return {
+      fullPath: rawPath,
+      filename: rawName,
+      ext: 'webp',
+      mimeType: 'image/webp',
+      size: buf.length,
+    };
+  }
+
+  throw new Error('Unsupported or unreadable image format');
+}
+
+export async function verifyVideoHasStream(fullPath) {
+  try {
+    const { stdout } = await execFileAsync(
+      'ffprobe',
+      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_type,width,height', '-of', 'json', fullPath],
+      { shell: false, timeout: 15_000 }
+    );
+    const parsed = JSON.parse(stdout || '{}');
+    const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+    const hasVideo = streams.some(
+      (s) => s && s.codec_type === 'video' && (Number(s.width || 0) > 0 || Number(s.height || 0) > 0)
+    );
+    return { hasVideo, ffprobeChecked: true };
+  } catch (err) {
+    if (err?.code === 'ENOENT') {
+      return { hasVideo: true, ffprobeChecked: false };
+    }
+    return { hasVideo: false, ffprobeChecked: true };
+  }
+}
+
+export function filterItemsByMediaMode(items, mediaMode = 'auto') {
+  const mode = ['auto', 'video_only', 'photo_only'].includes(mediaMode) ? mediaMode : 'auto';
+  const list = Array.isArray(items) ? items : [];
+  if (mode === 'video_only') return list.filter((it) => it?.media_kind !== 'photo');
+  if (mode === 'photo_only') return list.filter((it) => it?.media_kind === 'photo');
+  return list;
+}
+
 function buildItemUrl(entry, baseUrl) {
   if (entry.webpage_url) return entry.webpage_url;
   if (entry.url && /^https?:\/\//i.test(entry.url)) return entry.url;
@@ -117,10 +407,19 @@ function buildItemUrl(entry, baseUrl) {
   return entry.url || baseUrl;
 }
 
-export async function fetchVideoList({ url, platform = 'auto', sort = 'newest', maxItems = 40, maxDurationSec = DEFAULT_MAX_DURATION, onlyShorts = false }) {
+export async function fetchVideoList({
+  url,
+  platform = 'auto',
+  sort = 'newest',
+  maxItems = 40,
+  maxDurationSec = DEFAULT_MAX_DURATION,
+  onlyShorts = false,
+  mediaMode = 'auto',
+}) {
   const safeSort = ['oldest', 'newest', 'viral'].includes(sort) ? sort : 'newest';
   const safeMaxItems = Math.max(5, Math.min(100, Number(maxItems || 40)));
   const safeMaxDur = Math.max(15, Math.min(600, Number(maxDurationSec || DEFAULT_MAX_DURATION)));
+  const safeMediaMode = ['auto', 'video_only', 'photo_only'].includes(mediaMode) ? mediaMode : 'auto';
 
   const { normalizedUrl, isYouTube } = normalizeListTargetUrl(url, {
     platform,
@@ -159,13 +458,16 @@ export async function fetchVideoList({ url, platform = 'auto', sort = 'newest', 
       ? [parsed]
       : [];
 
-  const items = rawEntries
+  const mapped = rawEntries
     .filter((e) => e && (e.id || e.url || e.webpage_url))
     .map((e, idx) => {
       const dur = Number(e.duration || 0);
+      const itemUrl = buildItemUrl(e, normalizedUrl);
+      const mediaKind = classifyMediaEntry(e, itemUrl);
+      const imageUrls = mediaKind === 'photo' ? extractEntryImageUrls(e) : [];
       return {
         id: String(e.id || e.display_id || idx),
-        url: buildItemUrl(e, normalizedUrl),
+        url: itemUrl,
         title: String(e.title || e.fulltitle || '').trim(),
         description: String(e.description || '').trim(),
         duration: Number.isFinite(dur) ? Math.round(dur) : 0,
@@ -174,10 +476,14 @@ export async function fetchVideoList({ url, platform = 'auto', sort = 'newest', 
         timestamp: Number(e.timestamp || 0) || 0,
         uploader: String(e.uploader || e.channel || parsed.uploader || parsed.channel || '').trim(),
         thumbnail: String(e.thumbnail || e.thumbnails?.[0]?.url || ''),
+        media_kind: mediaKind,
+        image_urls: imageUrls,
         _idx: idx,
       };
     })
-    .filter((item) => item.duration === 0 || item.duration <= safeMaxDur);
+    .filter((item) => item.media_kind === 'photo' || item.duration === 0 || item.duration <= safeMaxDur);
+
+  const items = filterItemsByMediaMode(mapped, safeMediaMode);
 
   if (safeSort === 'viral') {
     items.sort((a, b) => b.view_count - a.view_count || a._idx - b._idx);
@@ -202,15 +508,99 @@ export async function fetchVideoList({ url, platform = 'auto', sort = 'newest', 
   };
 }
 
-export async function downloadVideoToTemp({ url, maxDurationSec = DEFAULT_MAX_DURATION }) {
+export async function downloadVideoToTemp({
+  url,
+  maxDurationSec = DEFAULT_MAX_DURATION,
+  mediaMode = 'auto',
+  expectedKind = '',
+}) {
   const sourceUrl = validateSourceUrl(url);
   const safeMaxDur = Math.max(15, Math.min(600, Number(maxDurationSec || DEFAULT_MAX_DURATION)));
+  const safeMediaMode = ['auto', 'video_only', 'photo_only'].includes(mediaMode) ? mediaMode : 'auto';
 
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rmrepost-'));
   try {
-    const metaArgs = ['--dump-single-json', '--no-playlist', sourceUrl];
-    const metaOut = await runYtDlp(metaArgs, { timeoutMs: 45_000 });
-    const meta = JSON.parse(metaOut.stdout || '{}');
+    let meta = {};
+    try {
+      const metaArgs = ['--dump-single-json', '--no-playlist', sourceUrl];
+      const metaOut = await runYtDlp(metaArgs, { timeoutMs: 45_000 });
+      meta = JSON.parse(metaOut.stdout || '{}');
+    } catch (metaErr) {
+      if (!isTikTokPhotoUrl(sourceUrl) && expectedKind !== 'photo') {
+        throw metaErr;
+      }
+    }
+
+    const metaObj = {
+      title: String(meta.title || meta.fulltitle || ''),
+      description: String(meta.description || ''),
+      uploader: String(meta.uploader || meta.channel || ''),
+      view_count: Number(meta.view_count || 0) || 0,
+    };
+
+    const resolvePhotoBundle = async () => {
+      let candidates = extractEntryImageUrls(meta);
+      if (!candidates.length) {
+        candidates = await fetchTikTokPhotoUrls(sourceUrl).catch(() => []);
+      }
+      if (!candidates.length && meta?.thumbnail) {
+        candidates = [meta.thumbnail];
+      }
+      if (!candidates.length) {
+        const err = new Error('No downloadable image slides found for this photo post.');
+        err.statusCode = 400;
+        err.skipItem = true;
+        throw err;
+      }
+
+      const files = [];
+      for (let i = 0; i < candidates.length && files.length < 10; i++) {
+        try {
+          const downloaded = await downloadValidatedImage(candidates[i], tmpDir, i);
+          files.push(downloaded);
+        } catch {
+          // continue attempting remaining image URLs
+        }
+      }
+      if (!files.length) {
+        const err = new Error('Failed to download valid image file(s) for photo post.');
+        err.statusCode = 502;
+        throw err;
+      }
+      const totalSize = files.reduce((sum, f) => sum + Number(f.size || 0), 0);
+      return {
+        tmpDir,
+        kind: 'photo',
+        fullPath: files[0].fullPath,
+        filename: files[0].filename,
+        mimeType: files[0].mimeType,
+        files,
+        size: totalSize,
+        duration: 0,
+        meta: metaObj,
+      };
+    };
+
+    const metaClassified = classifyMediaEntry(meta, sourceUrl);
+    const isPhoto = isTikTokPhotoUrl(sourceUrl) || metaClassified === 'photo' || (expectedKind === 'photo' && !meta?.formats?.some((f) => f?.vcodec && f.vcodec !== 'none'));
+
+    if (isPhoto) {
+      if (safeMediaMode === 'video_only') {
+        const err = new Error('Skipped photo post because channel is set to Videos Only.');
+        err.statusCode = 400;
+        err.skipItem = true;
+        throw err;
+      }
+      return await resolvePhotoBundle();
+    }
+
+    if (safeMediaMode === 'photo_only') {
+      const err = new Error('Skipped video post because channel is set to Photos Only.');
+      err.statusCode = 400;
+      err.skipItem = true;
+      throw err;
+    }
+
     const duration = Math.round(Number(meta.duration || 0));
     if (duration > safeMaxDur) {
       const err = new Error(`Video duration (${duration}s) exceeds ${safeMaxDur}s limit.`);
@@ -234,10 +624,20 @@ export async function downloadVideoToTemp({ url, maxDurationSec = DEFAULT_MAX_DU
       sourceUrl,
     ];
 
-    await runYtDlp(dlArgs, { timeoutMs: 180_000 });
+    try {
+      await runYtDlp(dlArgs, { timeoutMs: 180_000 });
+    } catch (dlErr) {
+      if (safeMediaMode !== 'video_only') {
+        const fallbackPhotos = await fetchTikTokPhotoUrls(sourceUrl).catch(() => []);
+        if (fallbackPhotos.length) {
+          return await resolvePhotoBundle();
+        }
+      }
+      throw dlErr;
+    }
 
-    const files = await fsp.readdir(tmpDir);
-    const mp4File = files.find((f) => f.endsWith('.mp4')) || files[0];
+    const dirFiles = await fsp.readdir(tmpDir);
+    const mp4File = dirFiles.find((f) => f.endsWith('.mp4')) || dirFiles[0];
     if (!mp4File) {
       const err = new Error('Downloader produced no output file.');
       err.statusCode = 502;
@@ -252,18 +652,34 @@ export async function downloadVideoToTemp({ url, maxDurationSec = DEFAULT_MAX_DU
       throw err;
     }
 
+    const probe = await verifyVideoHasStream(fullPath);
+    if (!probe.hasVideo) {
+      await fsp.rm(fullPath, { force: true }).catch(() => {});
+      if (safeMediaMode === 'video_only') {
+        const err = new Error('Skipped audio-only slideshow (no video stream detected).');
+        err.statusCode = 400;
+        err.skipItem = true;
+        throw err;
+      }
+      const fallbackPhotos = await fetchTikTokPhotoUrls(sourceUrl).catch(() => []);
+      if (fallbackPhotos.length) {
+        return await resolvePhotoBundle();
+      }
+      const err = new Error('Downloaded file contains no video stream.');
+      err.statusCode = 400;
+      err.skipItem = true;
+      throw err;
+    }
+
     return {
       tmpDir,
+      kind: 'video',
       fullPath,
       filename: mp4File,
+      mimeType: 'video/mp4',
       size: stat.size,
       duration,
-      meta: {
-        title: String(meta.title || meta.fulltitle || ''),
-        description: String(meta.description || ''),
-        uploader: String(meta.uploader || meta.channel || ''),
-        view_count: Number(meta.view_count || 0) || 0,
-      },
+      meta: metaObj,
     };
   } catch (err) {
     await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});

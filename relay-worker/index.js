@@ -71,12 +71,43 @@ export default {
     }
 
     const fbPageId = String(inForm.get('fbPageId') || '').trim();
-    const mediaType = inForm.get('mediaType') === 'video' ? 'video' : 'photo';
+    const rawMediaType = String(inForm.get('mediaType') || 'photo').trim();
+    const mediaType = rawMediaType === 'video' ? 'video' : rawMediaType === 'feed' ? 'feed' : 'photo';
     const rawVersion = String(inForm.get('graphVersion') || 'v21.0').trim();
     const version = /^v\d+\.\d+$/.test(rawVersion) ? rawVersion : 'v21.0';
-    const source = inForm.get('source');
     const pageToken = (request.headers.get('X-FB-Page-Token') || String(inForm.get('access_token') || '')).trim();
 
+    if (mediaType === 'feed') {
+      const attachedMedia = String(inForm.get('attached_media') || '').trim();
+      if (!fbPageId || !pageToken || !attachedMedia) {
+        return json(
+          { relayError: true, error: { message: 'Missing required fields (fbPageId, attached_media, X-FB-Page-Token).' } },
+          400
+        );
+      }
+      const feedForm = new FormData();
+      feedForm.append('access_token', pageToken);
+      const msg = inForm.get('message');
+      if (typeof msg === 'string' && msg) feedForm.append('message', msg);
+      feedForm.append('attached_media', attachedMedia);
+
+      const feedUrl = `${GRAPH_HOSTS.photo}/${version}/${encodeURIComponent(fbPageId)}/feed`;
+      try {
+        const fbRes = await fetch(feedUrl, { method: 'POST', body: feedForm });
+        const text = await fbRes.text();
+        return new Response(text, {
+          status: fbRes.status,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      } catch (err) {
+        return json(
+          { relayError: true, error: { message: `Relay -> Facebook fetch failed: ${err.message}` } },
+          502
+        );
+      }
+    }
+
+    const source = inForm.get('source');
     if (!fbPageId || !pageToken || !source || typeof source === 'string') {
       return json(
         { relayError: true, error: { message: 'Missing required fields (fbPageId, source blob, X-FB-Page-Token).' } },
@@ -93,8 +124,9 @@ export default {
       if (typeof desc === 'string' && desc) outForm.append('description', desc);
     } else {
       const caption = inForm.get('caption');
-      if (typeof caption === 'string' && caption) outForm.append('caption', caption);
-      outForm.append('published', 'true');
+      const publishedVal = String(inForm.get('published') || 'true') === 'false' ? 'false' : 'true';
+      if (typeof caption === 'string' && caption && publishedVal !== 'false') outForm.append('caption', caption);
+      outForm.append('published', publishedVal);
     }
 
     const endpoint = mediaType === 'video' ? 'videos' : 'photos';

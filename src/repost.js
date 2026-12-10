@@ -9,6 +9,8 @@ import {
 import { prepareEventStmt } from './db.js';
 import {
   classifyFacebookError,
+  postPhotoAlbumToPage,
+  postPhotoToPage,
   postVideoToPage,
   validateRelayUrl,
 } from './facebook.js';
@@ -414,24 +416,62 @@ async function fetchYouTubeDirectPreview(sourceUrl, { sort = 'newest', maxItems 
 
 export async function upsertRepostQueueItems(env, source, listData) {
   const nowIso = new Date().toISOString();
-  const items = Array.isArray(listData?.items) ? listData.items : [];
-  const stmts = [];
+  const rawItems = Array.isArray(listData?.items) ? listData.items : [];
+  const mediaMode = ['auto', 'video_only', 'photo_only'].includes(source.media_mode) ? source.media_mode : 'auto';
+  const isInstant = Number(source.instant_mode || 0) === 1;
+  const needsBaseline = isInstant && Number(source.instant_seeded || 0) === 0;
 
-  items.forEach((item, idx) => {
+  const filteredItems = rawItems.filter((item) => {
+    const videoId = String(item?.id || '').trim();
+    const videoUrl = String(item?.url || '').trim();
+    if (!videoId || !videoUrl) return false;
+    const isPhoto =
+      item?.media_kind === 'photo' || /tiktok\.com\/.*\/photo\/\d+/i.test(videoUrl);
+    if (mediaMode === 'video_only' && isPhoto) return false;
+    if (mediaMode === 'photo_only' && !isPhoto) return false;
+    return true;
+  });
+
+  const existingRows = await env.DB.prepare(
+    `SELECT video_id FROM repost_queue WHERE source_id = ?`
+  )
+    .bind(source.id)
+    .all();
+  const existingVideoIds = new Set((existingRows.results || []).map((r) => String(r.video_id)));
+
+  const stmts = [];
+  let insertedInstantCount = 0;
+
+  filteredItems.forEach((item, idx) => {
     const videoId = String(item.id || '').trim();
     const videoUrl = String(item.url || '').trim();
-    if (!videoId || !videoUrl) return;
+    const mediaKind =
+      item?.media_kind === 'photo' || /tiktok\.com\/.*\/photo\/\d+/i.test(videoUrl)
+        ? 'photo'
+        : 'video';
+    const imageUrlsJson = JSON.stringify(
+      Array.isArray(item.image_urls) ? item.image_urls.slice(0, 10) : []
+    );
+    const isNew = !existingVideoIds.has(videoId);
+    const initialStatus = needsBaseline ? 'skipped' : 'queued';
+    const instantPending = !needsBaseline && isInstant && isNew ? 1 : 0;
+    if (instantPending === 1) insertedInstantCount += 1;
+
     stmts.push(
       env.DB.prepare(
         `INSERT INTO repost_queue (
            source_id, license_id, page_id, video_id, video_url, title,
-           view_count, duration_sec, upload_date, thumbnail_url, status, sort_rank, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)
+           view_count, duration_sec, upload_date, thumbnail_url,
+           media_kind, image_urls_json, instant_pending,
+           status, sort_rank, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(source_id, video_id) DO UPDATE SET
            sort_rank = CASE WHEN repost_queue.status = 'queued' THEN excluded.sort_rank ELSE repost_queue.sort_rank END,
            view_count = CASE WHEN excluded.view_count > 0 THEN excluded.view_count ELSE repost_queue.view_count END,
            title = CASE WHEN excluded.title != '' THEN excluded.title ELSE repost_queue.title END,
-           thumbnail_url = CASE WHEN excluded.thumbnail_url != '' THEN excluded.thumbnail_url ELSE repost_queue.thumbnail_url END`
+           thumbnail_url = CASE WHEN excluded.thumbnail_url != '' THEN excluded.thumbnail_url ELSE repost_queue.thumbnail_url END,
+           media_kind = CASE WHEN excluded.media_kind != '' THEN excluded.media_kind ELSE repost_queue.media_kind END,
+           image_urls_json = CASE WHEN excluded.image_urls_json != '[]' AND excluded.image_urls_json != '' THEN excluded.image_urls_json ELSE repost_queue.image_urls_json END`
       ).bind(
         source.id,
         source.license_id ?? null,
@@ -443,17 +483,31 @@ export async function upsertRepostQueueItems(env, source, listData) {
         Number(item.duration || 0) || 0,
         String(item.upload_date || ''),
         String(item.thumbnail || ''),
+        mediaKind,
+        imageUrlsJson,
+        instantPending,
+        initialStatus,
         idx,
         nowIso
       )
     );
   });
 
-  stmts.push(
-    env.DB.prepare(
-      `UPDATE repost_sources SET last_checked_at = ?, last_error = NULL, updated_at = ? WHERE id = ?`
-    ).bind(nowIso, nowIso, source.id)
-  );
+  if (needsBaseline) {
+    stmts.push(
+      env.DB.prepare(
+        `UPDATE repost_sources
+         SET last_checked_at = ?, last_error = NULL, instant_seeded = 1, updated_at = ?
+         WHERE id = ?`
+      ).bind(nowIso, nowIso, source.id)
+    );
+  } else {
+    stmts.push(
+      env.DB.prepare(
+        `UPDATE repost_sources SET last_checked_at = ?, last_error = NULL, updated_at = ? WHERE id = ?`
+      ).bind(nowIso, nowIso, source.id)
+    );
+  }
 
   for (let i = 0; i < stmts.length; i += 25) {
     await env.DB.batch(stmts.slice(i, i + 25));
@@ -462,7 +516,8 @@ export async function upsertRepostQueueItems(env, source, listData) {
   return {
     ok: true,
     channelTitle: listData?.channelTitle || '',
-    foundCount: items.length,
+    foundCount: filteredItems.length,
+    insertedInstantCount,
   };
 }
 
@@ -562,8 +617,14 @@ export async function dispatchGithubRepostJob(env, { licenseId = null, source, q
 
 export async function fetchSourceVideoList(env, source, engineConfig) {
   const maxDurationSec = Math.max(15, Math.min(600, Number(source.max_duration_sec || 300)));
-  const sort = ['oldest', 'newest', 'viral'].includes(source.sort_order) ? source.sort_order : 'newest';
+  const sort =
+    Number(source.instant_mode || 0) === 1 && Number(source.instant_seeded || 0) === 1
+      ? 'newest'
+      : ['oldest', 'newest', 'viral'].includes(source.sort_order)
+        ? source.sort_order
+        : 'newest';
   const platform = source.platform && source.platform !== 'auto' ? source.platform : detectRepostPlatform(source.source_url);
+  const mediaMode = ['auto', 'video_only', 'photo_only'].includes(source.media_mode) ? source.media_mode : 'auto';
 
   if (engineConfig?.runnerMode === 'http' && engineConfig?.configured && engineConfig.engineUrl) {
     const headers = { 'Content-Type': 'application/json' };
@@ -580,6 +641,7 @@ export async function fetchSourceVideoList(env, source, engineConfig) {
         maxItems: 50,
         maxDurationSec,
         onlyShorts: platform === 'youtube' && source.source_url.includes('/shorts'),
+        mediaMode,
       }),
       signal: AbortSignal.timeout(85_000),
     });
@@ -609,7 +671,12 @@ export async function syncRepostSource(env, source, { appOrigin = '', forceCloud
   if (engineConfig?.runnerMode === 'github' && engineConfig.configured) {
     let previewResult = null;
     if (platform === 'youtube' && !forceCloud) {
-      const sort = ['oldest', 'newest', 'viral'].includes(source.sort_order) ? source.sort_order : 'newest';
+      const sort =
+        Number(source.instant_mode || 0) === 1 && Number(source.instant_seeded || 0) === 1
+          ? 'newest'
+          : ['oldest', 'newest', 'viral'].includes(source.sort_order)
+            ? source.sort_order
+            : 'newest';
       const maxDurationSec = Math.max(15, Math.min(600, Number(source.max_duration_sec || 300)));
       const direct = await fetchYouTubeDirectPreview(source.source_url, {
         sort,
@@ -739,6 +806,8 @@ export async function executeRepostItem(env, source, page, item) {
       body: JSON.stringify({
         url: item.video_url,
         maxDurationSec: Number(source.max_duration_sec || 300),
+        mediaMode: source.media_mode || 'auto',
+        expectedKind: item.media_kind || '',
       }),
       signal: AbortSignal.timeout(180_000),
     });
@@ -752,6 +821,10 @@ export async function executeRepostItem(env, source, page, item) {
   if (!dlRes.ok) {
     const errJson = await dlRes.json().catch(() => null);
     const errMsg = errJson?.error || `Repost Engine returned HTTP ${dlRes.status}`;
+    if (errJson?.skipItem) {
+      await markRepostItemSkipped(env, item, errMsg);
+      return { status: 'skipped', error: errMsg };
+    }
     const nonRetriable = dlRes.status === 400 || dlRes.status === 413;
     return handleRepostFailure(env, source, item, {
       message: errMsg,
@@ -763,13 +836,8 @@ export async function executeRepostItem(env, source, page, item) {
     title: decodeHeaderB64(dlRes.headers.get('x-video-title-b64')),
     description: decodeHeaderB64(dlRes.headers.get('x-video-desc-b64')),
   };
-  const blob = await dlRes.blob();
-  if (!blob || blob.size === 0) {
-    return handleRepostFailure(env, source, item, {
-      message: 'Downloaded video file was empty.',
-      retriable: true,
-    });
-  }
+  const headerMediaKind = String(dlRes.headers.get('x-media-kind') || '').toLowerCase();
+  const contentType = String(dlRes.headers.get('content-type') || '').toLowerCase();
 
   const resolvedRelayUrl = String(page.pool_relay_url || page.upload_relay_url || page.default_relay_url || '').trim();
   const resolvedEncryptedSecret = page.pool_relay_url
@@ -787,15 +855,71 @@ export async function executeRepostItem(env, source, page, item) {
   const safeSlug = String(item.video_id || 'repost').replace(/[^a-zA-Z0-9_-]/g, '');
 
   try {
-    const fbPostId = await postVideoToPage(env, {
-      fbPageId: page.fb_page_id,
-      pageToken,
-      blob,
-      filename: `${safeSlug}.mp4`,
-      description: caption,
-      uploadRelayUrl: resolvedRelayUrl,
-      uploadRelaySecret,
-    });
+    let fbPostId = '';
+    if (headerMediaKind === 'photo_album' || contentType.includes('application/json')) {
+      const albumPayload = await dlRes.json().catch(() => null);
+      const rawPhotos = Array.isArray(albumPayload?.photos) ? albumPayload.photos : [];
+      if (!rawPhotos.length) {
+        return handleRepostFailure(env, source, item, {
+          message: 'Downloaded photo album contained no images.',
+          retriable: true,
+        });
+      }
+      const photoBlobs = rawPhotos.slice(0, 10).map((p, idx) => {
+        const binaryStr = atob(String(p.dataB64 || ''));
+        const bytes = new Uint8Array(binaryStr.length);
+        for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+        const mime = String(p.mimeType || 'image/jpeg');
+        const ext = mime.includes('png') ? 'png' : mime.includes('gif') ? 'gif' : 'jpg';
+        return {
+          blob: new Blob([bytes], { type: mime }),
+          filename: p.filename || `${safeSlug}_${idx}.${ext}`,
+        };
+      });
+      fbPostId = await postPhotoAlbumToPage(env, {
+        fbPageId: page.fb_page_id,
+        pageToken,
+        photos: photoBlobs,
+        caption,
+        uploadRelayUrl: resolvedRelayUrl,
+        uploadRelaySecret,
+      });
+    } else if (headerMediaKind === 'photo' || contentType.startsWith('image/')) {
+      const blob = await dlRes.blob();
+      if (!blob || blob.size === 0) {
+        return handleRepostFailure(env, source, item, {
+          message: 'Downloaded image file was empty.',
+          retriable: true,
+        });
+      }
+      const ext = String(dlRes.headers.get('x-media-ext') || '').replace(/[^a-z0-9]/gi, '') || (contentType.includes('png') ? 'png' : 'jpg');
+      fbPostId = await postPhotoToPage(env, {
+        fbPageId: page.fb_page_id,
+        pageToken,
+        blob,
+        filename: `${safeSlug}.${ext}`,
+        caption,
+        uploadRelayUrl: resolvedRelayUrl,
+        uploadRelaySecret,
+      });
+    } else {
+      const blob = await dlRes.blob();
+      if (!blob || blob.size === 0) {
+        return handleRepostFailure(env, source, item, {
+          message: 'Downloaded video file was empty.',
+          retriable: true,
+        });
+      }
+      fbPostId = await postVideoToPage(env, {
+        fbPageId: page.fb_page_id,
+        pageToken,
+        blob,
+        filename: `${safeSlug}.mp4`,
+        description: caption,
+        uploadRelayUrl: resolvedRelayUrl,
+        uploadRelaySecret,
+      });
+    }
 
     await markRepostItemSuccess(env, source, page, item, fbPostId);
     return { status: 'posted', fbPostId, videoId: item.video_id, title: item.title };
@@ -809,12 +933,22 @@ export async function executeRepostItem(env, source, page, item) {
   }
 }
 
+async function markRepostItemSkipped(env, item, reason) {
+  await env.DB.prepare(
+    `UPDATE repost_queue
+     SET status = 'skipped', instant_pending = 0, claimed_at = NULL, error = ?
+     WHERE id = ?`
+  )
+    .bind(String(reason || 'Skipped by media filter').slice(0, 1000), item.id)
+    .run();
+}
+
 async function markRepostItemSuccess(env, source, page, item, fbPostId) {
   const postedAt = new Date().toISOString();
   const licenseId = source.license_id ?? null;
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE repost_queue SET status = 'posted', fb_post_id = ?, posted_at = ?, error = NULL WHERE id = ?`
+      `UPDATE repost_queue SET status = 'posted', instant_pending = 0, claimed_at = NULL, fb_post_id = ?, posted_at = ?, error = NULL WHERE id = ?`
     ).bind(String(fbPostId || ''), postedAt, item.id),
     env.DB.prepare(
       `UPDATE repost_sources
@@ -836,7 +970,7 @@ async function markRepostItemNonRetriable(env, source, page, item, message) {
   const errAt = new Date().toISOString();
   const licenseId = source.license_id ?? null;
   await env.DB.batch([
-    env.DB.prepare(`UPDATE repost_queue SET status = 'failed', error = ? WHERE id = ?`).bind(message, item.id),
+    env.DB.prepare(`UPDATE repost_queue SET status = 'failed', instant_pending = 0, claimed_at = NULL, error = ? WHERE id = ?`).bind(message, item.id),
     env.DB.prepare(`UPDATE repost_sources SET status = 'needs_attention', last_error = ?, updated_at = ? WHERE id = ?`).bind(
       message,
       errAt,
@@ -944,8 +1078,14 @@ export async function claimGithubRepostJob(request, env, body) {
         name: source.name,
         platform: source.platform,
         source_url: source.source_url,
-        sort_order: source.sort_order,
+        sort_order:
+          Number(source.instant_mode || 0) === 1 && Number(source.instant_seeded || 0) === 1
+            ? 'newest'
+            : source.sort_order,
         max_duration_sec: source.max_duration_sec,
+        media_mode: source.media_mode || 'auto',
+        instant_mode: Number(source.instant_mode || 0),
+        instant_seeded: Number(source.instant_seeded || 0),
       },
     };
   }
@@ -994,12 +1134,14 @@ export async function claimGithubRepostJob(request, env, body) {
       max_duration_sec: source.max_duration_sec,
       caption_mode: source.caption_mode,
       custom_caption: source.custom_caption,
+      media_mode: source.media_mode || 'auto',
     },
     item: {
       id: item.id,
       video_id: item.video_id,
       video_url: item.video_url,
       title: item.title,
+      media_kind: item.media_kind || 'video',
     },
     page: {
       id: page.id,
@@ -1028,7 +1170,7 @@ export async function completeGithubRepostJob(request, env, body) {
 
   const nowIso = new Date().toISOString();
   const ok = Boolean(body?.ok);
-  const finalJobStatus = ok ? 'completed' : 'failed';
+  const finalJobStatus = ok ? 'completed' : body?.skipped ? 'completed' : 'failed';
 
   const jobUpdate = await env.DB.prepare(
     `UPDATE repost_jobs SET status = ?, error = ?, finished_at = ? WHERE id = ? AND status = 'claimed'`
@@ -1044,11 +1186,183 @@ export async function completeGithubRepostJob(request, env, body) {
   if (!source) return { ok: true };
 
   if (job.job_type === 'sync') {
+    let immediateReposts = [];
     if (ok) {
-      await upsertRepostQueueItems(env, source, {
+      const upsertRes = await upsertRepostQueueItems(env, source, {
         channelTitle: body?.channelTitle || '',
         items: Array.isArray(body?.items) ? body.items : [],
       });
+
+      // Immediately dispatch (inline in the hot runner or via separate job) without waiting for next cron tick
+      if (
+        Number(source.instant_mode || 0) === 1 &&
+        upsertRes.insertedInstantCount > 0 &&
+        source.status === 'active'
+      ) {
+        try {
+          const nowMs = Date.now();
+          const dayStartUtc = new Date(nowMs - 24 * 3600_000).toISOString();
+          const todayCountRow = await env.DB.prepare(
+            `SELECT COUNT(*) AS cnt FROM repost_queue
+             WHERE source_id = ? AND status IN ('posted', 'posting') AND (posted_at >= ? OR claimed_at >= ?)`
+          )
+            .bind(source.id, dayStartUtc, dayStartUtc)
+            .first();
+          const effectiveCap = Math.max(1, Math.min(50, Number(source.daily_cap || 3)));
+          const remainingCap = Math.max(0, effectiveCap - Number(todayCountRow?.cnt || 0));
+
+          if (remainingCap > 0) {
+            const pageRow = await env.DB.prepare(
+              `SELECT p.*, a.status AS account_status,
+                      COALESCE(us.relay_url, '') AS pool_relay_url,
+                      COALESCE(us.encrypted_relay_secret, '') AS pool_encrypted_relay_secret,
+                      COALESCE(us_def.relay_url, '') AS default_relay_url,
+                      COALESCE(us_def.encrypted_relay_secret, '') AS default_encrypted_relay_secret,
+                      l.status AS license_status, l.expires_at AS license_expires_at, l.global_pause AS license_global_pause
+               FROM pages p
+               JOIN accounts a ON a.id = p.account_id
+               LEFT JOIN licenses l ON l.id = p.license_id
+               LEFT JOIN upload_servers us
+                 ON us.id = p.upload_server_id
+                AND ((us.license_id IS NULL AND p.license_id IS NULL) OR us.license_id = p.license_id)
+               LEFT JOIN upload_servers us_def
+                 ON us_def.id = (SELECT id FROM upload_servers WHERE license_id IS NULL AND is_default = 1 ORDER BY id DESC LIMIT 1)
+               WHERE p.id = ?`
+            )
+              .bind(source.page_id)
+              .first();
+            const runnable =
+              pageRow &&
+              pageRow.status === 'active' &&
+              pageRow.account_status === 'active' &&
+              isLicenseRunnable({ ...pageRow, license_id: source.license_id }, nowMs);
+
+            if (runnable) {
+              const inlineCap = body?.supports_inline_repost && env.SESSION_SECRET ? Math.min(3, remainingCap) : 1;
+              const instantRows = await env.DB.prepare(
+                `SELECT * FROM repost_queue
+                 WHERE source_id = ? AND status = 'queued' AND attempts = 0 AND instant_pending = 1
+                 ORDER BY id ASC
+                 LIMIT ?`
+              )
+                .bind(source.id, inlineCap)
+                .all();
+
+              const itemsToRun = instantRows.results || [];
+              if (body?.supports_inline_repost && env.SESSION_SECRET && itemsToRun.length > 0) {
+                const pageToken = await decryptText(pageRow.encrypted_page_token, env.ENCRYPTION_KEY);
+                const resolvedRelayUrl = String(
+                  pageRow.pool_relay_url || pageRow.upload_relay_url || pageRow.default_relay_url || ''
+                ).trim();
+                const resolvedEncryptedSecret = pageRow.pool_relay_url
+                  ? pageRow.pool_encrypted_relay_secret || ''
+                  : pageRow.upload_relay_url
+                    ? pageRow.encrypted_relay_secret || ''
+                    : pageRow.default_encrypted_relay_secret || '';
+                let uploadRelaySecret = '';
+                if (resolvedRelayUrl && resolvedEncryptedSecret) {
+                  uploadRelaySecret = await decryptText(resolvedEncryptedSecret, env.ENCRYPTION_KEY).catch(() => '');
+                }
+
+                for (const instItem of itemsToRun) {
+                  const claim = await env.DB.prepare(
+                    `UPDATE repost_queue SET status = 'posting', claimed_at = ? WHERE id = ? AND status = 'queued'`
+                  )
+                    .bind(nowIso, instItem.id)
+                    .run();
+                  if ((claim.meta?.changes || 0) !== 1) continue;
+
+                  const repJobUuid = generateRandomToken(16);
+                  const repNonce = generateRandomToken(24);
+                  const repNonceHash = await sha256Hex(repNonce);
+                  const expiresMs = nowMs + 15 * 60_000;
+                  const expiresIso = new Date(expiresMs).toISOString();
+
+                  await env.DB.prepare(
+                    `INSERT INTO repost_jobs (
+                       job_uuid, license_id, source_id, queue_item_id, job_type, nonce_hash, status, claimed_at, expires_at, created_at
+                     ) VALUES (?, ?, ?, ?, 'repost', ?, 'claimed', ?, ?, ?)`
+                  )
+                    .bind(
+                      repJobUuid,
+                      source.license_id ?? null,
+                      source.id,
+                      instItem.id,
+                      repNonceHash,
+                      nowIso,
+                      expiresIso,
+                      nowIso
+                    )
+                    .run();
+
+                  const repJobToken = await signToken(
+                    { typ: 'repost_job', jobUuid: repJobUuid, nonce: repNonce, exp: expiresMs },
+                    env.SESSION_SECRET
+                  );
+
+                  immediateReposts.push({
+                    job_id: repJobUuid,
+                    job_token: repJobToken,
+                    claim: {
+                      ok: true,
+                      job_id: repJobUuid,
+                      job_type: 'repost',
+                      graph_version: env.GRAPH_VERSION || 'v21.0',
+                      source: {
+                        id: source.id,
+                        name: source.name,
+                        max_duration_sec: source.max_duration_sec,
+                        caption_mode: source.caption_mode,
+                        custom_caption: source.custom_caption,
+                        media_mode: source.media_mode || 'auto',
+                      },
+                      item: {
+                        id: instItem.id,
+                        video_id: instItem.video_id,
+                        video_url: instItem.video_url,
+                        title: instItem.title,
+                        media_kind: instItem.media_kind || 'video',
+                      },
+                      page: {
+                        id: pageRow.id,
+                        fb_page_id: pageRow.fb_page_id,
+                        page_token: pageToken,
+                        upload_relay_url: resolvedRelayUrl,
+                        upload_relay_secret: uploadRelaySecret,
+                      },
+                    },
+                  });
+                }
+              } else if (itemsToRun[0]) {
+                const instantItem = itemsToRun[0];
+                const claim = await env.DB.prepare(
+                  `UPDATE repost_queue SET status = 'posting', claimed_at = ? WHERE id = ? AND status = 'queued'`
+                )
+                  .bind(nowIso, instantItem.id)
+                  .run();
+                if ((claim.meta?.changes || 0) === 1) {
+                  const engineCfg = await getRepostEngineConfig(env, source.license_id ?? null);
+                  await dispatchGithubRepostJob(env, {
+                    licenseId: source.license_id ?? null,
+                    source,
+                    queueItem: instantItem,
+                    jobType: 'repost',
+                    appOrigin: engineCfg.appOrigin,
+                  }).catch(async (dispErr) => {
+                    await env.DB.prepare(
+                      `UPDATE repost_queue SET status = 'queued', claimed_at = NULL, error = ? WHERE id = ?`
+                    )
+                      .bind(dispErr.message, instantItem.id)
+                      .run();
+                  });
+                }
+              }
+            }
+          }
+        } catch {
+          // Next cron tick will pick up any remaining instant_pending items safely
+        }
+      }
     } else {
       await env.DB.prepare(
         `UPDATE repost_sources SET last_checked_at = ?, last_error = ?, updated_at = ? WHERE id = ?`
@@ -1056,7 +1370,7 @@ export async function completeGithubRepostJob(request, env, body) {
         .bind(nowIso, String(body?.error || 'Sync failed').slice(0, 1000), nowIso, source.id)
         .run();
     }
-    return { ok: true };
+    return { ok: true, immediate_reposts: immediateReposts };
   }
 
   if (job.job_type === 'repost') {
@@ -1066,6 +1380,8 @@ export async function completeGithubRepostJob(request, env, body) {
 
     if (ok) {
       await markRepostItemSuccess(env, source, page, item, body?.fb_post_id || '');
+    } else if (body?.skipped) {
+      await markRepostItemSkipped(env, item, body?.error || 'Skipped by media filter');
     } else {
       const msg = String(body?.error || 'Repost failed').slice(0, 1000);
       if (body?.non_retriable) {
@@ -1140,10 +1456,28 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
   );
   if (activeSources.length === 0) return;
 
-  // Auto-sync at most 1 source per tick if queue is low (<2) or >6h stale (skip if sync job already active)
+  // Poll Instant Mode channels every 1 minute (45s cutoff covers cron jitter; up to 5 channels/tick)
+  const instantPollCutoffIso = new Date(nowMs - 45_000).toISOString();
+  const instantSyncTargets = activeSources
+    .filter(
+      (s) =>
+        Number(s.instant_mode || 0) === 1 &&
+        Number(s.pending_sync_jobs || 0) === 0 &&
+        (!s.last_checked_at || s.last_checked_at < instantPollCutoffIso)
+    )
+    .sort((a, b) => String(a.last_checked_at || '').localeCompare(String(b.last_checked_at || '')))
+    .slice(0, 5);
+
+  for (const instSrc of instantSyncTargets) {
+    await syncRepostSource(env, instSrc).catch(() => null);
+  }
+
+  // Auto-sync at most 1 regular source per tick if queue is low (<2) or >6h stale (skip if sync job already active)
+  const syncedIds = new Set(instantSyncTargets.map((s) => s.id));
   const staleCheckIso = new Date(nowMs - 6 * 3600_000).toISOString();
   const syncTarget = activeSources.find(
     (s) =>
+      !syncedIds.has(s.id) &&
       Number(s.pending_sync_jobs || 0) === 0 &&
       (Number(s.queued_count || 0) < 2 || !s.last_checked_at || s.last_checked_at < staleCheckIso)
   );
@@ -1151,7 +1485,8 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
     await syncRepostSource(env, syncTarget).catch(() => null);
   }
 
-  // Dispatch at most 1 due repost video per cron tick
+  // Dispatch due reposts (up to 3 fast GitHub dispatches or 1 direct HTTP upload per tick)
+  let dispatchedCount = 0;
   for (const src of activeSources) {
     const dayStartUtc = new Date(nowMs - 24 * 3600_000).toISOString();
     const todayCountRow = await env.DB.prepare(
@@ -1160,7 +1495,8 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
     )
       .bind(src.id, dayStartUtc, dayStartUtc)
       .first();
-    if (Number(todayCountRow?.cnt || 0) >= Math.max(1, Number(src.daily_cap || 3))) {
+    const effectiveCap = Math.max(1, Math.min(50, Number(src.daily_cap || 3)));
+    if (Number(todayCountRow?.cnt || 0) >= effectiveCap) {
       continue;
     }
 
@@ -1176,6 +1512,21 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
     )
       .bind(src.id, nowIso)
       .first();
+
+    // Priority 2: Instant Mode brand-new uploads bypass scheduled time windows completely
+    if (!nextItem && Number(src.instant_mode || 0) === 1) {
+      nextItem = await env.DB.prepare(
+        `SELECT * FROM repost_queue
+         WHERE source_id = ?
+           AND status = 'queued'
+           AND attempts = 0
+           AND instant_pending = 1
+         ORDER BY id ASC
+         LIMIT 1`
+      )
+        .bind(src.id)
+        .first();
+    }
 
     let slotKeyToMark = null;
     if (!nextItem) {
@@ -1256,7 +1607,9 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
           ).bind(dispErr.message, nowIso, src.id),
         ]);
       }
-      break;
+      dispatchedCount += 1;
+      if (dispatchedCount >= 3) break;
+      continue;
     }
 
     const pageProxy = {
