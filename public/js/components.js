@@ -1828,9 +1828,10 @@ export function renderRepostView(state, lang, busyMap) {
                       const toggling = busyMap.has(`repost-pause:${s.id}`);
                       const togglingInstant = busyMap.has(`repost-instant:${s.id}`);
                       const isPaused = s.status === 'paused';
+                      const isStopped = s.status !== 'active';
                       const isInstant = Number(s.instant_mode || 0) === 1;
                       const mediaMode = s.media_mode || 'auto';
-                      const dotColor = isPaused ? 'var(--am)' : isInstant ? 'var(--ac2)' : 'var(--gr)';
+                      const dotColor = isPaused ? 'var(--am)' : s.status === 'needs_attention' ? 'var(--rd)' : isInstant ? 'var(--ac2)' : 'var(--gr)';
                       const pm = getPlatformMeta(s.platform);
                       const previewItems = Array.isArray(s.preview_items) ? s.preview_items : [];
                       const queuedCount = Number(s.queued_count || 0);
@@ -1864,7 +1865,7 @@ export function renderRepostView(state, lang, busyMap) {
                           <b class="ltr tabular">${Number(s.daily_cap || srcSlots.length || 3)} / day</b>
                           <div class="pbar inline"><i style="width:${pct}%;background:${dotColor}"></i></div>
                         </div>
-                        <button type="button" class="sw ${isPaused ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isPaused ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
+                        <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
                       </div>
 
                       <div class="rp-sub-bar">

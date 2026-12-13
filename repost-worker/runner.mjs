@@ -46,6 +46,7 @@ function throwFbGraphError(res, data, cleanRelay) {
   err.httpStatus = res.status;
   err.fbCode = code;
   err.fbSubcode = subcode;
+  err.isFbError = true;
   err.nonRetriable = Boolean(
     code === 10 || code === 102 || code === 190 || code === 368 || (code !== null && code >= 200 && code <= 299)
   );
@@ -313,6 +314,7 @@ async function runRepostDownloadAndUpload(callbackBase, claim, jobId, jobToken) 
           error: jobErr?.message || 'Runner execution failed',
           skipped: Boolean(jobErr?.skipItem),
           non_retriable: Boolean(jobErr?.nonRetriable || jobErr?.statusCode === 400 || jobErr?.statusCode === 413),
+          fb_non_retriable: Boolean(jobErr?.isFbError && jobErr?.nonRetriable),
         },
         jobToken
       );

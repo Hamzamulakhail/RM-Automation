@@ -1606,6 +1606,7 @@ textarea.input, textarea.field-input {
 
 .lr-cell {
   min-width: 0;
+  overflow: hidden;
   color: var(--mu);
   font-size: 11px;
 }
@@ -1634,6 +1635,11 @@ textarea.input, textarea.field-input {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.lr-src > div {
+  min-width: 0;
+  flex: 1;
 }
 
 .sq {

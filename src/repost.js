@@ -14,7 +14,7 @@ import {
   postVideoToPage,
   validateRelayUrl,
 } from './facebook.js';
-import { getLocalParts, parseSlotMinutes } from './timezone.js';
+import { getLocalParts, localDateTimeToUtcMs, parseSlotMinutes } from './timezone.js';
 
 const REPOST_BACKOFF_MINUTES = [3, 15, 45, 180];
 const MAX_REPOST_ATTEMPTS = 4;
@@ -958,9 +958,13 @@ export async function executeRepostItem(env, source, page, item) {
       return { status: 'skipped', error: errMsg };
     }
     const nonRetriable = dlRes.status === 400 || dlRes.status === 413;
+    if (nonRetriable) {
+      await markRepostItemFailedOnly(env, source, item, errMsg);
+      return { status: 'failed', error: errMsg };
+    }
     return handleRepostFailure(env, source, item, {
       message: errMsg,
-      retriable: !nonRetriable,
+      retriable: true,
     });
   }
 
@@ -1084,9 +1088,20 @@ async function markRepostItemSuccess(env, source, page, item, fbPostId) {
     ).bind(String(fbPostId || ''), postedAt, item.id),
     env.DB.prepare(
       `UPDATE repost_sources
-       SET posted_count = posted_count + 1, last_posted_at = ?, last_error = NULL, updated_at = ?
+       SET posted_count = posted_count + 1,
+           last_posted_at = ?,
+           status = CASE WHEN status = 'needs_attention' THEN 'active' ELSE status END,
+           last_error = NULL,
+           updated_at = ?
        WHERE id = ?`
     ).bind(postedAt, postedAt, source.id),
+    env.DB.prepare(
+      `UPDATE pages
+       SET status = CASE WHEN status = 'needs_attention' THEN 'active' ELSE status END,
+           last_error = NULL,
+           updated_at = ?
+       WHERE id = ?`
+    ).bind(postedAt, page.id),
     prepareEventStmt(env.DB, {
       pageId: page.id,
       licenseId,
@@ -1094,6 +1109,23 @@ async function markRepostItemSuccess(env, source, page, item, fbPostId) {
       eventType: 'repost_published',
       message: `Reposted "${source.name}" (${item.title || item.video_id}) -> FB ${fbPostId}`,
       details: { sourceId: source.id, videoId: item.video_id, fbPostId },
+    }),
+  ]);
+}
+
+async function markRepostItemFailedOnly(env, source, item, message) {
+  const errAt = new Date().toISOString();
+  const licenseId = source.license_id ?? null;
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE repost_queue SET status = 'failed', instant_pending = 0, claimed_at = NULL, error = ? WHERE id = ?`
+    ).bind(message, item.id),
+    prepareEventStmt(env.DB, {
+      pageId: source.page_id,
+      licenseId,
+      level: 'warn',
+      eventType: 'repost_item_failed',
+      message: `Skipped failed item "${item.title || item.video_id}" from "${source.name}": ${message}`,
     }),
   ]);
 }
@@ -1342,7 +1374,9 @@ export async function completeGithubRepostJob(request, env, body) {
       ) {
         try {
           const nowMs = Date.now();
-          const dayStartUtc = new Date(nowMs - 24 * 3600_000).toISOString();
+          const tz = source.timezone || 'America/New_York';
+          const localParts = getLocalParts(nowMs, tz);
+          const dayStartUtc = new Date(localDateTimeToUtcMs(localParts.localDate, 0, tz)).toISOString();
           const todayCountRow = await env.DB.prepare(
             `SELECT COUNT(*) AS cnt FROM repost_queue
              WHERE source_id = ? AND status IN ('posted', 'posting') AND (posted_at >= ? OR claimed_at >= ?)`
@@ -1350,7 +1384,8 @@ export async function completeGithubRepostJob(request, env, body) {
             .bind(source.id, dayStartUtc, dayStartUtc)
             .first();
           const effectiveCap = Math.max(1, Math.min(50, Number(source.daily_cap || 3)));
-          const remainingCap = Math.max(0, effectiveCap - Number(todayCountRow?.cnt || 0));
+          const instantCeiling = effectiveCap + 5;
+          const remainingCap = Math.max(0, instantCeiling - Number(todayCountRow?.cnt || 0));
 
           if (remainingCap > 0) {
             const pageRow = await env.DB.prepare(
@@ -1525,8 +1560,13 @@ export async function completeGithubRepostJob(request, env, body) {
       await markRepostItemSkipped(env, item, body?.error || 'Skipped by media filter');
     } else {
       const msg = String(body?.error || 'Repost failed').slice(0, 1000);
-      if (body?.non_retriable) {
+      const isFbAuthOrPermErr = Boolean(
+        body?.fb_non_retriable || (body?.non_retriable && /^FB #(10|102|190|368|2\d\d)\b/.test(msg))
+      );
+      if (isFbAuthOrPermErr) {
         await markRepostItemNonRetriable(env, source, page, item, msg);
+      } else if (body?.non_retriable) {
+        await markRepostItemFailedOnly(env, source, item, msg);
       } else {
         await handleRepostFailure(env, source, item, { message: msg, retriable: true });
       }
@@ -1553,7 +1593,7 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
   const nowIso = new Date(nowMs).toISOString();
   const stuckCutoffIso = new Date(nowMs - 12 * 60_000).toISOString();
 
-  // Reset stuck 'posting' repost items and expired runner jobs older than 12-15 minutes
+  // Reset stuck 'posting' repost items, expired runner jobs, and self-heal needs_attention rows whose error already cleared
   await env.DB.batch([
     env.DB.prepare(
       `UPDATE repost_queue
@@ -1565,6 +1605,16 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
        SET status = 'failed', error = 'Job expired before completion', finished_at = ?
        WHERE status IN ('dispatched', 'claimed') AND expires_at < ?`
     ).bind(nowIso, nowIso),
+    env.DB.prepare(
+      `UPDATE repost_sources
+       SET status = 'active', updated_at = ?
+       WHERE status = 'needs_attention' AND (last_error IS NULL OR TRIM(last_error) = '')`
+    ).bind(nowIso),
+    env.DB.prepare(
+      `UPDATE pages
+       SET status = 'active', updated_at = ?
+       WHERE status = 'needs_attention' AND (last_error IS NULL OR TRIM(last_error) = '')`
+    ).bind(nowIso),
   ]);
 
   const sourcesRes = await env.DB.prepare(
@@ -1629,15 +1679,19 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
   // Dispatch due reposts (up to 3 fast GitHub dispatches or 1 direct HTTP upload per tick)
   let dispatchedCount = 0;
   for (const src of activeSources) {
-    const dayStartUtc = new Date(nowMs - 24 * 3600_000).toISOString();
+    const tz = src.timezone || src.page_timezone || 'America/New_York';
+    const localParts = getLocalParts(nowMs, tz);
+    const dayStartUtc = new Date(localDateTimeToUtcMs(localParts.localDate, 0, tz)).toISOString();
     const todayCountRow = await env.DB.prepare(
       `SELECT COUNT(*) AS cnt FROM repost_queue
        WHERE source_id = ? AND status IN ('posted', 'posting') AND (posted_at >= ? OR claimed_at >= ?)`
     )
       .bind(src.id, dayStartUtc, dayStartUtc)
       .first();
+    const todayCount = Number(todayCountRow?.cnt || 0);
     const effectiveCap = Math.max(1, Math.min(50, Number(src.daily_cap || 3)));
-    if (Number(todayCountRow?.cnt || 0) >= effectiveCap) {
+    const instantCeiling = effectiveCap + 5;
+    if (todayCount >= instantCeiling) {
       continue;
     }
 
@@ -1671,8 +1725,7 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
 
     let slotKeyToMark = null;
     if (!nextItem) {
-      const tz = src.timezone || src.page_timezone || 'America/New_York';
-      const localParts = getLocalParts(nowMs, tz);
+      if (todayCount >= effectiveCap) continue;
       const curMins = parseSlotMinutes(localParts.localTime);
       if (curMins === null) continue;
 
