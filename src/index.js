@@ -694,7 +694,7 @@ async function handleDashboard(env, auth) {
   const srvScope = licenseScopeSql('us.license_id', auth.licenseId);
   const srvPgScope = licenseScopeSql('pg.license_id', auth.licenseId);
 
-  const [settingsRes, pagesRes, planRes, blockedRes, accountsRes, serversRes] = await env.DB.batch([
+  const [settingsRes, pagesRes, planRes, blockedRes, accountsRes, serversRes, repostRes] = await env.DB.batch([
     env.DB.prepare(`SELECT value FROM settings WHERE key = 'global_pause'`),
     env.DB.prepare(
       `SELECT
@@ -710,7 +710,9 @@ async function handleDashboard(env, auth) {
          COALESCE(p.upload_relay_url, '') AS custom_relay_url,
          CASE WHEN COALESCE(p.encrypted_relay_secret, '') != '' THEN 1 ELSE 0 END AS has_upload_relay_secret,
          p.status, p.last_error, p.created_at, p.updated_at,
-         a.name AS account_name, a.status AS account_status, a.token_kind AS account_token_kind
+         a.name AS account_name, a.status AS account_status, a.token_kind AS account_token_kind,
+         (SELECT COUNT(*) FROM repost_sources rs WHERE rs.page_id = p.id) AS repost_source_count,
+         (SELECT GROUP_CONCAT(rs.name, ', ') FROM repost_sources rs WHERE rs.page_id = p.id) AS repost_source_names
        FROM pages p
        JOIN accounts a ON a.id = p.account_id
        LEFT JOIN upload_servers us
@@ -749,6 +751,12 @@ async function handleDashboard(env, auth) {
        WHERE ${srvScope.sql}
        ORDER BY us.is_default DESC, us.name ASC, us.id DESC`
     ).bind(...srvPgScope.params, ...srvScope.params),
+    env.DB.prepare(
+      `SELECT rq.page_id, rq.posted_at
+       FROM repost_queue rq
+       JOIN pages p ON p.id = rq.page_id
+       WHERE ${pageScope.sql} AND rq.status = 'posted' AND rq.posted_at >= ?`
+    ).bind(...pageScope.params, `${lookbackDate}T00:00:00.000Z`),
   ]);
 
   const ownerGlobalPause = settingsRes.results?.[0]?.value === '1';
@@ -788,8 +796,23 @@ async function handleDashboard(env, auth) {
       parsedSlots = [];
     }
 
+    const hasDriveSource = Boolean(p.captions_folder_id && p.media_folder_id);
+    const repostSourceCount = Number(p.repost_source_count || 0);
+    const hasRepostSource = repostSourceCount > 0;
+    const repostPostedToday = (repostRes.results || []).filter(
+      (r) =>
+        r.page_id === p.id &&
+        r.posted_at &&
+        getLocalParts(Date.parse(r.posted_at), p.timezone).localDate === localParts.localDate
+    ).length;
+
     return {
       ...p,
+      // One workflow, one choice of content source per page.
+      content_source: hasDriveSource && hasRepostSource ? 'both' : hasRepostSource ? 'repost' : hasDriveSource ? 'drive' : 'none',
+      repost_source_count: repostSourceCount,
+      repost_source_names: p.repost_source_names || '',
+      repost_posted_today: repostPostedToday,
       slots: parsedSlots,
       ramp_up_enabled: Boolean(p.ramp_up_enabled),
       upload_server_id: isAdmin && p.upload_server_id ? Number(p.upload_server_id) : null,
