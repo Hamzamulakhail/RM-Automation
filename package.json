@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "wrangler deploy --dry-run",
+    "lint": "node --check public/app.js && node --check public/js/components.js && node --check public/js/i18n.js && node --check public/js/icons.js && node --check public/js/api.js && node --check public/js/dropdown.js",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev"
   },

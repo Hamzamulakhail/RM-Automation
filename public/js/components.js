@@ -615,8 +615,8 @@ export function renderPagesDirectory(
                 ${illustrations.noSearch()}
                 <p class="muted">${esc(t('noFilterMatches'))}</p>
               </div>`
-            : `<section>
-                <div class="page-cards-grid" id="pgList">
+            : `<section class="panel">
+                <div class="flat-list no-outer-border" id="pgList">
                   ${pagesSlice
                     .map((p) => {
                       const srcInfo = getPageSourceInfo(p, repostSources, lang);
@@ -638,37 +638,19 @@ export function renderPagesDirectory(
                       const activeError = p.last_error || srcInfo.primaryRepost?.last_error || '';
 
                       return `
-                        <article class="panel page-card tone-${dotTone}" data-page-id="${p.id}">
-                          <div class="page-card-head">
+                        <div class="flat-row page-row tone-${dotTone}" data-page-id="${p.id}">
+                          <div class="flat-row-main">
                             ${renderAvatar(p.name, p.picture_url, 'md', dotTone)}
-                            <div class="page-card-id">
-                              <h3 class="page-card-name">${esc(p.name)}</h3>
-                              <div class="page-card-meta">
-                                <span>${esc(p.account_name)}</span>
-                                <span class="ltr">${esc(p.timezone)}</span>
-                                ${isAdmin && p.upload_server_name ? `<span>${esc(p.upload_server_name)}</span>` : ''}
+                            <div class="min-w-0 flex-1">
+                              <strong class="row-title">${esc(p.name)}</strong>
+                              <div class="muted small-text ltr tabular">
+                                <span>${esc(p.account_name)}</span> · <span>${esc(p.timezone)}</span> · <span class="tone-${esc(srcInfo.tone)}"><strong>${esc(srcInfo.chipText)}</strong></span> · <span>${metrics.posted}/${metrics.total} ${esc(t('kpiPostedShort'))}</span> · <span>${esc(nextLabel)}</span>
                               </div>
+                              ${activeError ? `<div class="field-error small-text">${esc(activeError)}</div>` : ''}
                             </div>
                           </div>
 
-                          <button type="button" class="source-chip tone-${esc(srcInfo.tone)}" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="source">
-                            <span class="source-chip-ic">${srcInfo.icon}</span>
-                            <span class="source-chip-copy">
-                              <strong>${esc(srcInfo.chipText)}</strong>
-                              <small>${esc(srcInfo.chipDetail)}</small>
-                            </span>
-                            ${icons.chevronEnd()}
-                          </button>
-
-                          <div class="page-card-progress">
-                            <div class="page-card-metrics">
-                              <strong class="ltr tabular">${metrics.posted}/${metrics.total}</strong>
-                              <span class="muted small-text ltr tabular">${esc(nextLabel)}</span>
-                            </div>
-                            <div class="pbar full"><i data-bar-w="${metrics.pct}" data-bar-tone="${dotTone}"></i></div>
-                          </div>
-
-                          <div class="page-card-status">
+                          <div class="row-start row-actions">
                             ${renderStatusBadge(metrics.attention ? 'needs_attention' : p.status, t(`status_${metrics.attention ? 'needs_attention' : p.status}`))}
                             <button
                               type="button"
@@ -679,19 +661,16 @@ export function renderPagesDirectory(
                               aria-label="${esc(isPaused ? t('resumePage') : t('pausePage'))}"
                               ${pauseBusy ? 'disabled' : ''}
                             ></button>
-                          </div>
-
-                          <div class="page-card-actions">
                             <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule" title="${esc(t('drawerTabSchedule'))}">
                               ${icons.sliders()}<span>${esc(t('drawerTabSchedule'))}</span>
                             </button>
                             <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="source" title="${esc(t('configureSourceBtn'))}">
-                              ${icons.folder()}<span class="kpi-full">${esc(t('configureSourceBtn'))}</span><span class="kpi-short">${esc(t('sourceShortBtn'))}</span>
+                              ${icons.folder()}<span>${esc(t('configureSourceBtn'))}</span>
                             </button>
                             ${
                               srcInfo.mode !== 'none'
                                 ? `<button type="button" class="btn sm" ${postActionAttr} ${postBusy ? 'disabled' : ''} title="${esc(t('postNow'))}">
-                                     ${postBusy ? icons.spinner() : icons.send()}<span class="kpi-full">${esc(t('postNow'))}</span><span class="kpi-short">${esc(t('postNowShortBtn'))}</span>
+                                     ${postBusy ? icons.spinner() : icons.send()}<span>${esc(t('postNow'))}</span>
                                    </button>`
                                 : ''
                             }
@@ -699,9 +678,7 @@ export function renderPagesDirectory(
                               ${icons.trash()}
                             </button>
                           </div>
-
-                          ${activeError ? `<div class="field-error page-row-err">${esc(activeError)}</div>` : ''}
-                        </article>`;
+                        </div>`;
                     })
                     .join('')}
                 </div>
@@ -1579,10 +1556,10 @@ export function renderAccountsView(state, lang, busyMap) {
                   .map((a) => {
                     const isPageDirect = a.token_kind === 'page_direct';
                     return `
-                  <div class="flat-row">
-                    <div class="row-start min-w-0 flex-1">
+                  <div class="flat-row" data-account-id="${a.id}">
+                    <div class="flat-row-main">
                       ${renderAvatar(a.name, '', 'md', a.status === 'active' ? 'gr' : 'rd')}
-                      <div class="min-w-0">
+                      <div class="min-w-0 flex-1">
                         <strong class="row-title">${esc(a.name)}</strong>
                         <div class="muted small-text ltr tabular">
                           ${esc(t(isPageDirect ? 'pageDirectBadge' : 'userTokenBadge'))} · ${esc(t('connectedPagesCount'))}: ${a.page_count}${a.token_expires_at ? ` · ${esc(t('tokenExpires'))}: ${esc(formatRelativeTime(a.token_expires_at, lang))}` : ''}
@@ -1590,7 +1567,7 @@ export function renderAccountsView(state, lang, busyMap) {
                         ${a.last_error ? `<div class="field-error small-text">${esc(a.last_error)}</div>` : ''}
                       </div>
                     </div>
-                    <div class="row-start">
+                    <div class="row-start row-actions">
                       ${renderStatusBadge(a.status, t(`status_${a.status}`))}
                       ${
                         isPageDirect
@@ -2034,120 +2011,70 @@ export function renderRepostView(state, lang, busyMap) {
                    ${illustrations.noSearch()}
                    <p class="muted">${esc(t('noFilterMatches'))}</p>
                  </div>`
-              : `<div class="rp-cards-grid" id="rpList">
-                  ${filtered
-                    .map((s) => {
-                      let srcSlots = [];
-                      if (Array.isArray(s.slots)) srcSlots = s.slots;
-                      else try { srcSlots = JSON.parse(s.slots || '[]'); } catch { srcSlots = []; }
-                      const syncing = busyMap.has(`repost-sync:${s.id}`);
-                      const postingNow = busyMap.has(`repost-post:${s.id}`);
-                      const retrying = busyMap.has(`repost-retry:${s.id}`);
-                      const toggling = busyMap.has(`repost-pause:${s.id}`);
-                      const togglingInstant = busyMap.has(`repost-instant:${s.id}`);
-                      const isStopped = s.status !== 'active';
-                      const isInstant = Number(s.instant_mode || 0) === 1;
-                      const rawMediaMode = s.media_mode || 'auto';
-                      const mediaMode = rawMediaMode === 'video' ? 'video_only' : rawMediaMode === 'photo' ? 'photo_only' : rawMediaMode;
-                      const dotTone = s.status === 'paused' ? 'am' : s.status === 'needs_attention' ? 'rd' : isInstant ? 'ac' : 'gr';
-                      const pm = getPlatformMeta(s.platform);
-                      const previewItems = Array.isArray(s.preview_items) ? s.preview_items : [];
-                      const queuedCount = Number(s.queued_count || 0);
-                      const postedCount = Number(s.posted_items_count || 0);
-                      const totalItems = queuedCount + postedCount;
-                      const pct = totalItems > 0 ? Math.min(100, Math.round((postedCount / totalItems) * 100)) : 0;
+              : `<section class="panel">
+                  <div class="flat-list no-outer-border" id="rpList">
+                    ${filtered
+                      .map((s) => {
+                        let srcSlots = [];
+                        if (Array.isArray(s.slots)) srcSlots = s.slots;
+                        else try { srcSlots = JSON.parse(s.slots || '[]'); } catch { srcSlots = []; }
+                        const syncing = busyMap.has(`repost-sync:${s.id}`);
+                        const postingNow = busyMap.has(`repost-post:${s.id}`);
+                        const toggling = busyMap.has(`repost-pause:${s.id}`);
+                        const togglingInstant = busyMap.has(`repost-instant:${s.id}`);
+                        const isStopped = s.status !== 'active';
+                        const isInstant = Number(s.instant_mode || 0) === 1;
+                        const rawMediaMode = s.media_mode || 'auto';
+                        const mediaMode = rawMediaMode === 'video' ? 'video_only' : rawMediaMode === 'photo' ? 'photo_only' : rawMediaMode;
+                        const dotTone = s.status === 'paused' ? 'am' : s.status === 'needs_attention' ? 'rd' : isInstant ? 'ac' : 'gr';
+                        const pm = getPlatformMeta(s.platform);
+                        const queuedCount = Number(s.queued_count || 0);
+                        const postedCount = Number(s.posted_items_count || 0);
 
-                      return `
-                    <article class="panel page-card rp-card tone-${dotTone}">
-                      <div class="page-card-head">
-                        <div class="lr-av av-md tone-${esc(pm.tone)}">${pm.icon}</div>
-                        <div class="page-card-id">
-                          <h3 class="page-card-name"><bdi class="ltr">${esc(s.name)}</bdi> ${lang === 'ps' ? '←' : '→'} <bdi>${esc(s.page_name)}</bdi></h3>
-                          <div class="page-card-meta">
-                            <span>${esc(platformLabel(s.platform))}</span>
-                            <span>${esc(t(`sort_${s.sort_order || 'newest'}`))}</span>
-                            <span class="ltr tabular">≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m · ${esc(t(`mediaShort_${mediaMode}`))}</span>
-                          </div>
-                        </div>
-                      </div>
+                        return `
+                          <div class="flat-row rp-row tone-${dotTone}" data-source-id="${s.id}">
+                            <div class="flat-row-main">
+                              <div class="lr-av av-md tone-${esc(pm.tone)}">${pm.icon}</div>
+                              <div class="min-w-0 flex-1">
+                                <strong class="row-title"><bdi class="ltr">${esc(s.name)}</bdi> ${lang === 'ps' ? '←' : '→'} <bdi>${esc(s.page_name)}</bdi></strong>
+                                <div class="muted small-text ltr tabular">
+                                  <span>${esc(platformLabel(s.platform))}</span> · <span>${esc(t(`sort_${s.sort_order || 'newest'}`))}</span> · <span>≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m</span> · <span>${postedCount} ${esc(t('repostPostedLabel'))}</span> · <span>${queuedCount} ${esc(t('repostQueuedLabel'))}</span>${srcSlots.length ? ` · <span>${srcSlots.map((x) => esc(formatTime12h(x))).join(', ')}</span>` : ''}
+                                </div>
+                                ${s.last_error ? `<div class="field-error small-text">${esc(s.last_error)}</div>` : ''}
+                              </div>
+                            </div>
 
-                      <div class="page-card-progress">
-                        <div class="page-card-metrics">
-                          <strong class="ltr tabular">${postedCount} ${esc(t('repostPostedLabel'))} · ${queuedCount} ${esc(t('repostQueuedLabel'))}</strong>
-                          <span class="muted small-text ltr tabular">${srcSlots.map((x) => esc(formatTime12h(x))).join(', ') || '-'}</span>
-                        </div>
-                        <div class="pbar full"><i data-bar-w="${pct}" data-bar-tone="${dotTone}"></i></div>
-                      </div>
-
-                      <div class="page-card-status">
-                        ${renderStatusBadge(s.status, t(`status_${s.status}`))}
-                        <button type="button" class="rp-instant-btn ${isInstant ? 'on' : ''}" data-action="toggle-repost-instant" data-id="${s.id}" data-instant="${isInstant ? '1' : '0'}" ${togglingInstant ? 'disabled' : ''}>
-                          ${togglingInstant ? icons.spinner() : icons.bolt()}
-                          <span class="rp-instant-pill">${esc(isInstant ? 'ON' : 'OFF')}</span>
-                        </button>
-                        <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
-                      </div>
-
-                      <div class="page-card-actions">
-                        <button type="button" class="btn sm" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
-                          ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
-                        </button>
-                        <button type="button" class="btn sm" data-action="sync-repost-source" data-id="${s.id}" ${syncing ? 'disabled' : ''}>
-                          ${syncing ? icons.spinner() : icons.refresh()}<span>${esc(t('repostSyncBtn'))}</span>
-                        </button>
-                        <button type="button" class="btn sm" data-action="open-repost-queue" data-id="${s.id}" data-name="${esc(s.name)}">
-                          ${icons.video()}<span>${esc(t('repostViewQueueBtn'))}</span>
-                        </button>
-                        ${
-                          Number(s.failed_count || 0) > 0
-                            ? `<button type="button" class="btn sm" data-action="retry-repost-failed" data-id="${s.id}" ${retrying ? 'disabled' : ''}>
-                                 ${retrying ? icons.spinner() : icons.refresh()}<span>${esc(t('repostRetryFailedBtn'))}</span>
-                               </button>`
-                            : ''
-                        }
-                        <button type="button" class="btn sm" data-action="edit-repost-source" data-id="${s.id}">
-                          ${icons.edit()}<span>${esc(t('editPage'))}</span>
-                        </button>
-                        <button type="button" class="btn sm danger" data-action="confirm-delete-repost" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
-                          ${icons.trash()}
-                        </button>
-                      </div>
-
-                      ${s.last_error ? `<div class="field-error page-row-err">${esc(s.last_error)}</div>` : ''}
-
-                      ${
-                        previewItems.length > 0
-                          ? `<div class="repost-preview-strip page-row-err">
-                               ${previewItems
-                                 .slice(0, 3)
-                                 .map((it, idx) => {
-                                   const vStr = formatCompactViews(it.view_count);
-                                   const dStr = formatDurationSec(it.duration_sec);
-                                   const isPhotoItem = it.media_kind === 'photo';
-                                   return `
-                                 <div class="repost-mini-card">
-                                   <span class="repost-mini-num ltr tabular">#${idx + 1}</span>
-                                   ${it.thumbnail_url ? `<img src="${esc(it.thumbnail_url)}" alt="" class="repost-mini-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
-                                   <div class="min-w-0 flex-1">
-                                     <div class="repost-mini-title">${esc(it.title || it.video_id)}</div>
-                                     <div class="muted small-text ltr tabular row-start">
-                                       <span class="rp-type-chip ${isPhotoItem ? 'photo' : 'video'}">${isPhotoItem ? icons.image() : icons.video()}${esc(t(isPhotoItem ? 'mediaKindPhoto' : 'mediaKindVideo'))}</span>
-                                       <span>${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : ''].filter(Boolean).join(' · ')}</span>
-                                     </div>
-                                   </div>
-                                 </div>`;
-                                 })
-                                 .join('')}
-                             </div>`
-                          : ''
-                      }
-                    </article>`;
-                    })
-                    .join('')}
-                </div>
-                <div class="lst-foot">
-                  <span class="row-start">${icons.shield()}<span>${esc(t('ccFlowNote'))}</span></span>
-                </div>`
+                            <div class="row-start row-actions">
+                              ${renderStatusBadge(s.status, t(`status_${s.status}`))}
+                              <button type="button" class="rp-instant-btn ${isInstant ? 'on' : ''}" data-action="toggle-repost-instant" data-id="${s.id}" data-instant="${isInstant ? '1' : '0'}" ${togglingInstant ? 'disabled' : ''}>
+                                ${togglingInstant ? icons.spinner() : icons.bolt()}
+                                <span class="rp-instant-pill">${esc(isInstant ? 'ON' : 'OFF')}</span>
+                              </button>
+                              <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
+                              <button type="button" class="btn sm" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
+                                ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
+                              </button>
+                              <button type="button" class="btn sm" data-action="sync-repost-source" data-id="${s.id}" ${syncing ? 'disabled' : ''}>
+                                ${syncing ? icons.spinner() : icons.refresh()}<span>${esc(t('repostSyncBtn'))}</span>
+                              </button>
+                              <button type="button" class="btn sm" data-action="open-repost-queue" data-id="${s.id}" data-name="${esc(s.name)}">
+                                ${icons.video()}<span>${esc(t('repostViewQueueBtn'))}</span>
+                              </button>
+                              <button type="button" class="btn sm" data-action="edit-repost-source" data-id="${s.id}">
+                                ${icons.edit()}<span>${esc(t('editPage'))}</span>
+                              </button>
+                              <button type="button" class="btn sm danger" data-action="confirm-delete-repost" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
+                                ${icons.trash()}
+                              </button>
+                            </div>
+                          </div>`;
+                      })
+                      .join('')}
+                  </div>
+                  <div class="lst-foot">
+                    <span class="row-start">${icons.shield()}<span>${esc(t('ccFlowNote'))}</span></span>
+                  </div>
+                </section>`
         }
       </section>
     </div>
