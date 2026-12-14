@@ -308,22 +308,22 @@ export function renderDashboardStats(pages, repostSources, lang) {
   return `
     <section class="stats" aria-label="KPI Summary">
       <article class="stat tone-bl">
-        <div class="stat-lbl"><span>${esc(t('statConnectedPages'))}</span><i></i></div>
+        <div class="stat-lbl"><span class="kpi-full">${esc(t('statConnectedPages'))}</span><span class="kpi-short">${esc(t('kpiPagesShort'))}</span><i></i></div>
         <strong class="ltr tabular" data-countup="${(pages || []).length}">${(pages || []).length}</strong>
         <p>${esc(t('ccActivePausedCount', { active: activeCount, paused: pausedCount }))}</p>
       </article>
       <article class="stat tone-gr">
-        <div class="stat-lbl"><span>${esc(t('statPostsToday'))}</span><i></i></div>
+        <div class="stat-lbl"><span class="kpi-full">${esc(t('statPostsToday'))}</span><span class="kpi-short">${esc(t('kpiPostedShort'))}</span><i></i></div>
         <strong class="ltr tabular" data-countup="${postedToday}">${postedToday}</strong>
         <p>${esc(t('ccOfPlanned', { posted: postedToday, total: plannedToday }))}</p>
       </article>
       <article class="stat tone-ac">
-        <div class="stat-lbl"><span>${esc(t('statRemainingPending'))}</span><i></i></div>
+        <div class="stat-lbl"><span class="kpi-full">${esc(t('statRemainingPending'))}</span><span class="kpi-short">${esc(t('kpiPendingShort'))}</span><i></i></div>
         <strong class="ltr tabular" data-countup="${pendingToday}">${pendingToday}</strong>
         <p>${esc(nextSub)}</p>
       </article>
       <article class="stat tone-rd">
-        <div class="stat-lbl"><span>${esc(t('statFailedToday'))}</span><i></i></div>
+        <div class="stat-lbl"><span class="kpi-full">${esc(t('statFailedToday'))}</span><span class="kpi-short">${esc(t('kpiFailedShort'))}</span><i></i></div>
         <strong class="ltr tabular" data-countup="${failedToday}">${failedToday}</strong>
         <p>${esc(failSub)}</p>
       </article>
@@ -560,24 +560,32 @@ export function renderPagesDirectory(
 
       <div class="sum-grid">
         <div class="sum-c tone-bl">
-          <span>${esc(t('statConnectedPages'))}</span>
+          <div class="sum-copy">
+            <span><span class="kpi-full">${esc(t('statConnectedPages'))}</span><span class="kpi-short">${esc(t('kpiPagesShort'))}</span></span>
+            <small>${esc(t('ccAcrossAccounts', { n: (accounts || []).length }))}</small>
+          </div>
           <strong class="ltr tabular">${totalCount}</strong>
-          <small>${esc(t('ccAcrossAccounts', { n: (accounts || []).length }))}</small>
         </div>
         <div class="sum-c tone-gr">
-          <span>${esc(t('ccTabActive'))}</span>
+          <div class="sum-copy">
+            <span><span class="kpi-full">${esc(t('ccTabActive'))}</span><span class="kpi-short">${esc(t('sumShortActive'))}</span></span>
+            <small>${esc(t('ccAutomationEnabled'))}</small>
+          </div>
           <strong class="ltr tabular">${activeCount}</strong>
-          <small>${esc(t('ccAutomationEnabled'))}</small>
         </div>
         <div class="sum-c tone-am">
-          <span>${esc(t('ccTabPaused'))}</span>
+          <div class="sum-copy">
+            <span><span class="kpi-full">${esc(t('ccTabPaused'))}</span><span class="kpi-short">${esc(t('sumShortPaused'))}</span></span>
+            <small>${esc(t('ccPublishingStopped'))}</small>
+          </div>
           <strong class="ltr tabular">${pausedCount}</strong>
-          <small>${esc(t('ccPublishingStopped'))}</small>
         </div>
         <div class="sum-c tone-rd">
-          <span>${esc(t('statAttention'))}</span>
+          <div class="sum-copy">
+            <span><span class="kpi-full">${esc(t('statAttention'))}</span><span class="kpi-short">${esc(t('sumShortAttention'))}</span></span>
+            <small>${esc(attCount > 0 ? t('heroSystemAttention', { n: attCount }) : t('ccZeroErrors'))}</small>
+          </div>
           <strong class="ltr tabular">${attCount}</strong>
-          <small>${esc(attCount > 0 ? t('heroSystemAttention', { n: attCount }) : t('ccZeroErrors'))}</small>
         </div>
       </div>
 
@@ -632,7 +640,7 @@ export function renderPagesDirectory(
                       return `
                         <article class="panel page-card tone-${dotTone}" data-page-id="${p.id}">
                           <div class="page-card-head">
-                            ${renderAvatar(p.name, p.picture_url, 'lg', dotTone)}
+                            ${renderAvatar(p.name, p.picture_url, 'md', dotTone)}
                             <div class="page-card-id">
                               <h3 class="page-card-name">${esc(p.name)}</h3>
                               <div class="page-card-meta">
@@ -640,18 +648,6 @@ export function renderPagesDirectory(
                                 <span class="ltr">${esc(p.timezone)}</span>
                                 ${isAdmin && p.upload_server_name ? `<span>${esc(p.upload_server_name)}</span>` : ''}
                               </div>
-                            </div>
-                            <div class="page-card-status">
-                              ${renderStatusBadge(metrics.attention ? 'needs_attention' : p.status, t(`status_${metrics.attention ? 'needs_attention' : p.status}`))}
-                              <button
-                                type="button"
-                                class="sw ${isPaused ? '' : 'on'}"
-                                data-action="toggle-pause"
-                                data-id="${p.id}"
-                                data-paused="${isPaused ? '1' : '0'}"
-                                aria-label="${esc(isPaused ? t('resumePage') : t('pausePage'))}"
-                                ${pauseBusy ? 'disabled' : ''}
-                              ></button>
                             </div>
                           </div>
 
@@ -664,38 +660,47 @@ export function renderPagesDirectory(
                             ${icons.chevronEnd()}
                           </button>
 
-                          <div class="page-card-metrics">
-                            <div class="page-metric">
-                              <span class="muted small-text">${esc(t('statPostsToday'))}</span>
-                              <strong class="ltr tabular">${metrics.posted} / ${metrics.total}</strong>
+                          <div class="page-card-progress">
+                            <div class="page-card-metrics">
+                              <strong class="ltr tabular">${metrics.posted}/${metrics.total}</strong>
+                              <span class="muted small-text ltr tabular">${esc(nextLabel)}</span>
                             </div>
-                            <div class="page-metric end">
-                              <span class="muted small-text">${esc(t('nextPlanned'))}</span>
-                              <strong class="ltr tabular">${esc(nextLabel)}</strong>
-                            </div>
+                            <div class="pbar full"><i data-bar-w="${metrics.pct}" data-bar-tone="${dotTone}"></i></div>
                           </div>
-                          <div class="pbar full"><i data-bar-w="${metrics.pct}" data-bar-tone="${dotTone}"></i></div>
 
-                          ${activeError ? `<div class="field-error">${esc(activeError)}</div>` : ''}
+                          <div class="page-card-status">
+                            ${renderStatusBadge(metrics.attention ? 'needs_attention' : p.status, t(`status_${metrics.attention ? 'needs_attention' : p.status}`))}
+                            <button
+                              type="button"
+                              class="sw ${isPaused ? '' : 'on'}"
+                              data-action="toggle-pause"
+                              data-id="${p.id}"
+                              data-paused="${isPaused ? '1' : '0'}"
+                              aria-label="${esc(isPaused ? t('resumePage') : t('pausePage'))}"
+                              ${pauseBusy ? 'disabled' : ''}
+                            ></button>
+                          </div>
 
                           <div class="page-card-actions">
-                            <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule">
+                            <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule" title="${esc(t('drawerTabSchedule'))}">
                               ${icons.sliders()}<span>${esc(t('drawerTabSchedule'))}</span>
                             </button>
-                            <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="source">
+                            <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="source" title="${esc(t('configureSourceBtn'))}">
                               ${icons.folder()}<span>${esc(t('configureSourceBtn'))}</span>
                             </button>
                             ${
                               srcInfo.mode !== 'none'
-                                ? `<button type="button" class="btn sm" ${postActionAttr} ${postBusy ? 'disabled' : ''}>
+                                ? `<button type="button" class="btn sm" ${postActionAttr} ${postBusy ? 'disabled' : ''} title="${esc(t('postNow'))}">
                                      ${postBusy ? icons.spinner() : icons.send()}<span>${esc(t('postNow'))}</span>
                                    </button>`
                                 : ''
                             }
-                            <button type="button" class="btn sm danger ml" data-action="confirm-delete-page" data-id="${p.id}" data-name="${esc(p.name)}" aria-label="${esc(t('deleteBtn'))}">
+                            <button type="button" class="btn sm danger" data-action="confirm-delete-page" data-id="${p.id}" data-name="${esc(p.name)}" aria-label="${esc(t('deleteBtn'))}">
                               ${icons.trash()}
                             </button>
                           </div>
+
+                          ${activeError ? `<div class="field-error page-row-err">${esc(activeError)}</div>` : ''}
                         </article>`;
                     })
                     .join('')}
@@ -1970,24 +1975,32 @@ export function renderRepostView(state, lang, busyMap) {
 
       <div class="sum-grid">
         <div class="sum-c tone-ac">
-          <span>${esc(t('ccActiveAutomations'))}</span>
+          <div class="sum-copy">
+            <span><span class="kpi-full">${esc(t('ccActiveAutomations'))}</span><span class="kpi-short">${esc(t('sumShortChannels'))}</span></span>
+            <small>${esc(t('ccRunningSources'))}</small>
+          </div>
           <strong class="ltr tabular">${activeCount}</strong>
-          <small>${esc(t('ccRunningSources'))}</small>
         </div>
         <div class="sum-c tone-gr">
-          <span>${esc(t('repostPostedLabel'))}</span>
+          <div class="sum-copy">
+            <span><span class="kpi-full">${esc(t('repostPostedLabel'))}</span><span class="kpi-short">${esc(t('kpiPostedShort'))}</span></span>
+            <small>${esc(t('ccAllSources'))}</small>
+          </div>
           <strong class="ltr tabular">${publishedTotal}</strong>
-          <small>${esc(t('ccAllSources'))}</small>
         </div>
         <div class="sum-c tone-bl">
-          <span>${esc(t('ccDuplicatesSkipped'))}</span>
+          <div class="sum-copy">
+            <span><span class="kpi-full">${esc(t('ccDuplicatesSkipped'))}</span><span class="kpi-short">${esc(t('sumShortSkipped'))}</span></span>
+            <small>${esc(t('ccIdMemoryProt'))}</small>
+          </div>
           <strong class="ltr tabular">${failedOrSkippedTotal}</strong>
-          <small>${esc(t('ccIdMemoryProt'))}</small>
         </div>
         <div class="sum-c tone-am">
-          <span>${esc(t('ccDueToday'))}</span>
+          <div class="sum-copy">
+            <span><span class="kpi-full">${esc(t('ccDueToday'))}</span><span class="kpi-short">${esc(t('sumShortSlots'))}</span></span>
+            <small>${esc(t('ccAllSources'))}</small>
+          </div>
           <strong class="ltr tabular">${slotsTotal}</strong>
-          <small>${esc(t('ccAllSources'))}</small>
         </div>
       </div>
 
@@ -2034,7 +2047,8 @@ export function renderRepostView(state, lang, busyMap) {
                       const togglingInstant = busyMap.has(`repost-instant:${s.id}`);
                       const isStopped = s.status !== 'active';
                       const isInstant = Number(s.instant_mode || 0) === 1;
-                      const mediaMode = s.media_mode || 'auto';
+                      const rawMediaMode = s.media_mode || 'auto';
+                      const mediaMode = rawMediaMode === 'video' ? 'video_only' : rawMediaMode === 'photo' ? 'photo_only' : rawMediaMode;
                       const dotTone = s.status === 'paused' ? 'am' : s.status === 'needs_attention' ? 'rd' : isInstant ? 'ac' : 'gr';
                       const pm = getPlatformMeta(s.platform);
                       const previewItems = Array.isArray(s.preview_items) ? s.preview_items : [];
@@ -2044,37 +2058,37 @@ export function renderRepostView(state, lang, busyMap) {
                       const pct = totalItems > 0 ? Math.min(100, Math.round((postedCount / totalItems) * 100)) : 0;
 
                       return `
-                    <article class="panel page-card tone-${dotTone}">
+                    <article class="panel page-card rp-card tone-${dotTone}">
                       <div class="page-card-head">
-                        <div class="lr-av av-lg tone-${esc(pm.tone)}">${pm.icon}</div>
+                        <div class="lr-av av-md tone-${esc(pm.tone)}">${pm.icon}</div>
                         <div class="page-card-id">
-                          <h3 class="page-card-name">${esc(s.name)} → ${esc(s.page_name)}</h3>
-                          <div class="page-card-meta ltr">${esc(s.source_url)}</div>
-                        </div>
-                        <div class="page-card-status">
-                          ${renderStatusBadge(s.status, t(`status_${s.status}`))}
-                          <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
+                          <h3 class="page-card-name"><bdi class="ltr">${esc(s.name)}</bdi> ${lang === 'ps' ? '←' : '→'} <bdi>${esc(s.page_name)}</bdi></h3>
+                          <div class="page-card-meta">
+                            <span>${esc(platformLabel(s.platform))}</span>
+                            <span>${esc(t(`sort_${s.sort_order || 'newest'}`))}</span>
+                            <span class="ltr tabular">≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m · ${esc(t(`mediaShort_${mediaMode}`))}</span>
+                          </div>
                         </div>
                       </div>
 
-                      <div class="page-card-metrics">
-                        <div class="page-metric">
-                          <span class="muted small-text">${esc(platformLabel(s.platform))} · ${esc(t(`sort_${s.sort_order || 'newest'}`))}</span>
+                      <div class="page-card-progress">
+                        <div class="page-card-metrics">
                           <strong class="ltr tabular">${postedCount} ${esc(t('repostPostedLabel'))} · ${queuedCount} ${esc(t('repostQueuedLabel'))}</strong>
+                          <span class="muted small-text ltr tabular">${srcSlots.map((x) => esc(formatTime12h(x))).join(', ') || '-'}</span>
                         </div>
-                        <div class="page-metric end">
-                          <span class="muted small-text">≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m · ${esc(t(`mediaShort_${mediaMode}`))}</span>
-                          <strong class="ltr tabular">${srcSlots.map((x) => esc(formatTime12h(x))).join(', ') || '-'}</strong>
-                        </div>
+                        <div class="pbar full"><i data-bar-w="${pct}" data-bar-tone="${dotTone}"></i></div>
                       </div>
-                      <div class="pbar full"><i data-bar-w="${pct}" data-bar-tone="${dotTone}"></i></div>
 
-                      <div class="page-card-actions">
+                      <div class="page-card-status">
+                        ${renderStatusBadge(s.status, t(`status_${s.status}`))}
                         <button type="button" class="rp-instant-btn ${isInstant ? 'on' : ''}" data-action="toggle-repost-instant" data-id="${s.id}" data-instant="${isInstant ? '1' : '0'}" ${togglingInstant ? 'disabled' : ''}>
                           ${togglingInstant ? icons.spinner() : icons.bolt()}
-                          <span>${esc(isInstant ? t('instantOnBadge') : t('instantModeLabel'))}</span>
                           <span class="rp-instant-pill">${esc(isInstant ? 'ON' : 'OFF')}</span>
                         </button>
+                        <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
+                      </div>
+
+                      <div class="page-card-actions">
                         <button type="button" class="btn sm" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
                           ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
                         </button>
@@ -2094,16 +2108,16 @@ export function renderRepostView(state, lang, busyMap) {
                         <button type="button" class="btn sm" data-action="edit-repost-source" data-id="${s.id}">
                           ${icons.edit()}<span>${esc(t('editPage'))}</span>
                         </button>
-                        <button type="button" class="btn sm danger ml" data-action="confirm-delete-repost" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
+                        <button type="button" class="btn sm danger" data-action="confirm-delete-repost" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
                           ${icons.trash()}
                         </button>
                       </div>
 
-                      ${s.last_error ? `<div class="field-error w-full">${esc(s.last_error)}</div>` : ''}
+                      ${s.last_error ? `<div class="field-error page-row-err">${esc(s.last_error)}</div>` : ''}
 
                       ${
                         previewItems.length > 0
-                          ? `<div class="repost-preview-strip">
+                          ? `<div class="repost-preview-strip page-row-err">
                                ${previewItems
                                  .slice(0, 3)
                                  .map((it, idx) => {
