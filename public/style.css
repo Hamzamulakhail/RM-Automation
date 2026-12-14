@@ -3784,3 +3784,117 @@ html[dir="rtl"] .rp-sub-bar {
 }
 
 .lr-src b { unicode-bidi: plaintext; }
+
+/* ==========================================================================
+   Design v2 (2026-12-14) — modern, spacious, readable on phone + computer
+   ========================================================================== */
+:root {
+  --bg: #0a0c11;
+  --sb: #0d1017;
+  --card: #12161f;
+  --card2: #171c27;
+  --soft: #1d2432;
+  --ln: #232b3a;
+  --ln2: #303a4e;
+  --tx: #f8fafc;
+  --mu: #aeb8c8;
+  --dm: #828da1;
+  --ac: #7c6cff;
+  --ac2: #b3a8ff;
+  --r: 18px;
+  --sw: 264px;
+}
+body { font-size: 15px; line-height: 1.6; }
+.content { max-width: 1240px; margin-inline: auto; padding: 30px 30px 48px; width: 100%; }
+.stack { gap: 22px; }
+.vh { align-items: center; gap: 16px; flex-wrap: wrap; }
+.vh h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.01em; }
+.vh p { font-size: 14px; color: var(--mu); margin-top: 4px; }
+.ph { padding: 18px 22px; }
+.ph h2 { font-size: 17px; font-weight: 750; }
+.ph p { font-size: 13px; }
+.panel, .card { border-radius: 18px; }
+
+/* Sidebar + top bar */
+.sb { padding: 18px 14px; }
+.brand { padding: 4px 8px 18px; }
+.brand-copy b { font-size: 16px; }
+.brand-copy small { font-size: 12px; }
+.nav-sec { font-size: 11.5px; letter-spacing: 0.06em; padding: 16px 12px 8px; }
+.nb { min-height: 47px; padding: 0 13px; border-radius: 12px; font-size: 14.5px; font-weight: 600; gap: 12px; }
+.nb .icon { width: 19px; height: 19px; }
+.nb.on { background: color-mix(in srgb, var(--ac) 16%, transparent); color: var(--tx); }
+.top { height: 68px; padding: 0 24px; backdrop-filter: blur(14px); }
+.top-title { font-size: 17px; font-weight: 750; }
+.top-sub { font-size: 12.5px; }
+
+/* Buttons, inputs, badges, tabs */
+.btn { min-height: 44px; padding: 0 19px; border-radius: 12px; font-size: 14.5px; font-weight: 700; gap: 8px; }
+.btn.sm { min-height: 40px; padding: 0 15px; font-size: 13.5px; border-radius: 11px; }
+.ico-btn { width: 42px; height: 42px; border-radius: 12px; }
+.input, .field-input, textarea.input, .select, .cs-trigger {
+  min-height: 46px; border-radius: 12px; font-size: 14.5px; padding-inline: 14px;
+}
+.bdg { padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
+.tabs { padding: 4px; border-radius: 13px; gap: 4px; }
+.tab { min-height: 39px; padding: 0 16px; border-radius: 10px; font-size: 13.5px; font-weight: 650; }
+.srch input { font-size: 14.5px; }
+label, .field-wrap > label { font-size: 13.5px; font-weight: 650; }
+
+/* Stat cards */
+.stats, .sum-grid { gap: 14px; }
+.stat, .sum-c { border-radius: 18px; padding: 20px 22px; min-height: 118px; }
+.stat-lbl, .sum-c span { font-size: 12.5px; font-weight: 700; color: var(--mu); }
+.stat strong, .sum-c strong { font-size: 36px; font-weight: 800; margin-top: 8px; line-height: 1.1; }
+.stat p, .sum-c small { font-size: 13px; color: var(--mu); margin-top: 6px; }
+
+/* Page rows become clean cards */
+.lst { display: grid; gap: 12px; background: none; border: 0; overflow: visible; }
+.lr {
+  background: var(--card); border: 1px solid var(--ln); border-radius: 18px;
+  padding: 18px 20px; gap: 16px; min-height: 84px;
+}
+.lr:hover { border-color: var(--ln2); }
+.lr-id b { font-size: 16px; font-weight: 750; }
+.lr-id span { font-size: 13px; color: var(--mu); }
+.lr-cell b { font-size: 14.5px; }
+.lr-cell span { font-size: 12.5px; color: var(--mu); }
+.sq { width: 40px; height: 40px; border-radius: 12px; }
+.src-label { display: inline-flex; align-items: center; gap: 7px; }
+.src-label::before {
+  content: ""; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  background: var(--bl);
+}
+.src-repost::before { background: var(--ac2); }
+.src-both::before { background: linear-gradient(90deg, var(--bl) 50%, var(--ac2) 50%); }
+.tbl-r { padding: 15px 18px; font-size: 14px; }
+.flat-row { padding: 14px 18px; }
+
+/* Login */
+.login-card { border-radius: 22px; padding: 34px; max-width: 440px; }
+.login-heading { font-size: 24px; font-weight: 800; }
+
+/* Mobile */
+@media (max-width: 900px) {
+  body { font-size: 14.5px; }
+  .content { padding: 20px 16px calc(104px + env(safe-area-inset-bottom, 0px)); }
+  .stack { gap: 16px; }
+  .vh h1 { font-size: 23px; }
+  .vh p { font-size: 13px; }
+  .vh-r { width: 100%; }
+  .vh-r .btn { flex: 1; }
+  .top { height: 62px; padding: 0 14px; }
+  .stats, .sum-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stat, .sum-c { padding: 16px; min-height: 104px; border-radius: 16px; }
+  .stat strong, .sum-c strong { font-size: 30px; }
+  .lr { padding: 16px; border-radius: 16px; }
+  .lr-id b { font-size: 15.5px; }
+  .mob-nav { min-height: 68px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .mob-nav button { font-size: 11px; min-height: 54px; border-radius: 12px; gap: 4px; }
+  .mob-nav button .icon { width: 21px; height: 21px; }
+  .mob-nav button.on { background: color-mix(in srgb, var(--ac) 16%, transparent); }
+  .tb { gap: 10px; }
+  .tabs { width: 100%; overflow-x: auto; }
+  .tab { flex: 1; white-space: nowrap; }
+  .login-card { padding: 26px 22px; }
+}

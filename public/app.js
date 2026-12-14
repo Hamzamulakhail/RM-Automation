@@ -1003,7 +1003,6 @@ function renderDashboard() {
       ${globalPause ? `<div class="inline-alert inline-alert-danger">${icons.pause()}<strong>${esc(t('globalPauseActiveBanner'))}</strong></div>` : ''}
 
       ${renderDashboardStats(pages, state.lang)}
-      ${renderAutomationFlowPanel(pages, state.repostSources, globalPause, state.lang)}
 
       ${
         attentionPages.length > 0

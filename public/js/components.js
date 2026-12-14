@@ -59,7 +59,7 @@ export function renderContentSourceCell(p, lang) {
   const icon = source === 'repost' ? icons.repeat() : icons.drive();
   const tone = source === 'repost' ? 'var(--ac2)' : 'var(--bl)';
   return `<span class="sq" style="--c:${tone}">${icon}</span>
-    <div class="min-w-0"><b>${esc(parts.join(' · '))}</b><span>${esc(p.last_error || formatTime12h(p.local_time || ''))}</span></div>`;
+    <div class="min-w-0"><b class="src-label src-${source}">${esc(parts.join(' · '))}</b><span>${esc(p.last_error || formatTime12h(p.local_time || ''))}</span></div>`;
 }
 
 export function renderAvatar(name, pictureUrl = '', sizePx = 34, toneColor = 'var(--ac)') {
@@ -1768,22 +1768,6 @@ export function renderRepostView(state, lang, busyMap) {
              </div>`
           : ''
       }
-
-      <div class="rp-hero">
-        <div class="rp-copy">
-          <span class="bdg p">${esc(t('ccRepostHeroBadge'))}</span>
-          <h2>${esc(t('ccRepostHeroTitle'))}</h2>
-          <p>${esc(t('ccRepostHeroDesc'))}</p>
-        </div>
-        <div class="plt-grid">
-          <div class="plt-chip" style="--c:#ef6b73">${icons.youtube()}YouTube</div>
-          <div class="plt-chip" style="--c:var(--bl)">${icons.tiktok()}TikTok</div>
-          <div class="plt-chip" style="--c:var(--am)">${icons.instagram()}Instagram</div>
-          <div class="plt-chip" style="--c:#4285f4">${icons.facebook()}Facebook</div>
-          <div class="plt-chip" style="--c:var(--mu)">${icons.xSocial()}X</div>
-          <div class="plt-chip" style="--c:var(--ac2)">${icons.link()}${esc(t('ccDirectUrl'))}</div>
-        </div>
-      </div>
 
       <div class="sum-grid">
         <div class="sum-c" style="--c:var(--ac)">
