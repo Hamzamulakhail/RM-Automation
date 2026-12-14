@@ -10,14 +10,15 @@ import {
 } from './js/api.js';
 import {
   buildFlowModel,
+  getCombinedPageTodayMetrics,
   renderAccountsView,
   renderAutomationFlowPanel,
   renderCommandPalette,
   renderConfirmModal,
-  renderDashboardPagesList,
   renderDashboardStats,
   renderLicensesView,
   renderLogsView,
+  renderMoreSheetModal,
   renderPageDrawer,
   renderPagesDirectory,
   renderPickPagesModal,
@@ -73,7 +74,17 @@ const state = {
   accent: resolveInitialAccent(),
   density: safeStorageGet('pp_density') === 'compact' ? 'compact' : 'comfortable',
   sidebarCollapsed: safeStorageGet('pp_sidebar') === '1',
-  mobileSidebarOpen: false,
+  moreSheetOpen: false,
+  offline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  pwaInstalled: Boolean(
+    window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true
+  ),
+  deferredInstallPrompt: null,
+  isIosSafari:
+    typeof navigator !== 'undefined' &&
+    /iphone|ipad|ipod/i.test(navigator.userAgent || '') &&
+    !window.MSStream &&
+    !window.matchMedia?.('(display-mode: standalone)').matches,
   authenticated: false,
   role: null,
   workspaceLabel: '',
@@ -92,8 +103,6 @@ const state = {
   tokenMode: 'user',
   events: [],
   eventFilters: { pageId: '', level: '', date: '' },
-  dashFilters: { search: '', accountId: '', status: '', sort: 'next' },
-  dashPageNum: 1,
   pagesPageNum: 1,
   postsPageNum: 1,
   pagesSearch: '',
@@ -179,11 +188,14 @@ function isEffectiveDark() {
 
 function applyPreferences() {
   const root = document.documentElement;
+  const dark = isEffectiveDark();
   root.lang = state.lang;
   root.dir = state.lang === 'ps' ? 'rtl' : 'ltr';
   root.dataset.theme = state.theme;
+  root.dataset.resolvedTheme = dark ? 'dark' : 'light';
   root.dataset.accent = state.accent;
   root.dataset.density = state.density;
+  document.getElementById('themeColorMeta')?.setAttribute('content', dark ? '#090b11' : '#f5f7fb');
 
   const titleMap = {
     dashboard: 'navDashboard',
@@ -201,13 +213,23 @@ function applyPreferences() {
     : t('appName');
 }
 
+function applyDynamicVisualProps() {
+  document.querySelectorAll('.pbar i[data-bar-w]').forEach((el) => {
+    const w = Math.max(0, Math.min(100, Number(el.dataset.barW || 0)));
+    el.style.width = `${w}%`;
+  });
+  document.querySelectorAll('[data-left]').forEach((el) => {
+    const left = Math.max(0, Math.min(100, Number(el.dataset.left || 0)));
+    el.style.left = `${left}%`;
+    if (el.dataset.width != null) {
+      const width = Math.max(0, Math.min(100, Number(el.dataset.width || 0)));
+      el.style.width = `${width}%`;
+    }
+  });
+}
+
 function withViewTransition(fn) {
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if (!reduced && typeof document.startViewTransition === 'function') {
-    document.startViewTransition(() => fn());
-  } else {
-    fn();
-  }
+  fn();
 }
 
 function showToast(msg) {
@@ -364,20 +386,30 @@ function startFlowAnimation() {
     flowJobIdx++;
     const srcInfo = leftMap.get(job.s) || { label: 'Source' };
 
+    const vWireIn = document.getElementById('vWireIn');
+    const vWireOut = document.getElementById('vWireOut');
+
     document.querySelectorAll('#flowStage .fn.hot').forEach((n) => n.classList.remove('hot'));
     document.querySelectorAll('#flowStage .fp.live').forEach((n) => n.classList.remove('live'));
+    vWireIn?.classList.remove('is-pulsing');
+    vWireOut?.classList.remove('is-pulsing');
+
+    const arrow = state.lang === 'ps' ? '←' : '→';
+    const itemDisplay = job.f && job.f !== srcInfo.label ? job.f : t('ccEngineName');
 
     document.querySelector(`#flowStage [data-src="${job.s}"]`)?.classList.add('hot');
     fire(`gl-${job.s}`, 880);
+    vWireIn?.classList.add('is-pulsing');
     bdg.className = 'bdg p';
     bdg.textContent = t('ccFlowDownloading');
-    msg.innerHTML = `<b>${esc(job.f)}</b> ← ${esc(srcInfo.label)}`;
+    msg.innerHTML = `<b>${esc(srcInfo.label)}</b> ${arrow} ${esc(itemDisplay)}`;
     if (engSt) engSt.textContent = t('ccFlowDownloading');
     prog(0, 38, 760);
 
     flowTimers.push(
       setTimeout(() => {
         if (!document.getElementById('fMsg')) return;
+        vWireIn?.classList.remove('is-pulsing');
         eng.classList.add('beat');
         bdg.className = 'bdg b';
         bdg.textContent = t('ccFlowProcessing');
@@ -399,10 +431,11 @@ function startFlowAnimation() {
           return;
         }
         fire(`go-${job.p}`, 860);
+        vWireOut?.classList.add('is-pulsing');
         document.querySelector(`#flowStage [data-fp="${job.p}"]`)?.classList.add('live');
         bdg.className = 'bdg b';
         bdg.textContent = t('ccFlowUploading');
-        msg.innerHTML = `<b>${esc(job.f)}</b> → ${esc(job.pageName)}`;
+        msg.innerHTML = `<b>${esc(itemDisplay)}</b> ${arrow} ${esc(job.pageName)}`;
         if (engSt) engSt.textContent = t('ccFlowUploading');
         prog(66, 100, 920);
       }, 1260)
@@ -412,6 +445,7 @@ function startFlowAnimation() {
       flowTimers.push(
         setTimeout(() => {
           if (!document.getElementById('fMsg')) return;
+          vWireOut?.classList.remove('is-pulsing');
           bdg.className = 'bdg g';
           bdg.textContent = t('ccFlowPublished');
           if (engSt) engSt.textContent = t('ccEngineScanning');
@@ -429,7 +463,7 @@ const api = (path, options = {}) =>
     stopFlowAnimation();
     state.authenticated = false;
     state.role = null;
-    state.mobileSidebarOpen = false;
+    state.moreSheetOpen = false;
     state.drawer = null;
     state.modal = null;
     state.confirm = null;
@@ -552,10 +586,11 @@ async function openPickPagesModal(accountId) {
 
 async function openDrawer(pageId, tab = 'schedule') {
   state.palette.open = false;
-  state.mobileSidebarOpen = false;
+  state.moreSheetOpen = false;
   state.drawer = {
     pageId,
     tab,
+    sourceMode: null,
     loading: true,
     page: null,
     slots: [],
@@ -604,7 +639,7 @@ async function openDrawer(pageId, tab = 'schedule') {
     state.drawer.recentEvents = pageRes.recentEvents || [];
     render();
 
-    if (tab === 'drive' && driveInfo.configured && !state.driveFolders) {
+    if ((tab === 'source' || tab === 'drive') && driveInfo.configured && !state.driveFolders) {
       loadDriveFoldersIntoDrawer();
     } else if (tab === 'preview') {
       loadDrawerPreview();
@@ -899,7 +934,7 @@ function renderLogin() {
 
         <div>
           <h1 class="login-heading">${esc(t('loginTitle'))}</h1>
-          <p class="muted small-text" style="margin-top:4px">${esc(t('loginHint'))}</p>
+          <p class="muted small-text mt-2xs">${esc(t('loginHint'))}</p>
         </div>
 
         ${state.loginError ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(state.loginError)}</span></div>` : ''}
@@ -927,7 +962,7 @@ function renderLogin() {
               </button>
             </div>
           </div>
-          <button type="submit" class="btn acc" style="width:100%;height:42px" ${state.busy.has('login') ? 'disabled' : ''}>
+          <button type="submit" class="btn acc w-full login-submit" ${state.busy.has('login') ? 'disabled' : ''}>
             ${state.busy.has('login') ? icons.spinner() : icons.zap()}
             <span>${esc(t('loginBtn'))}</span>
           </button>
@@ -937,95 +972,50 @@ function renderLogin() {
   `;
 }
 
-function getFilteredPages() {
-  const pages = [...(state.dashboard.pages || [])];
-  const q = state.dashFilters.search.trim().toLowerCase();
-  const accId = state.dashFilters.accountId;
-  const st = state.dashFilters.status;
-
-  const filtered = pages.filter((p) => {
-    if (q && !p.name.toLowerCase().includes(q) && !String(p.fb_page_id).includes(q)) return false;
-    if (accId && String(p.account_id) !== accId) return false;
-    if (st && p.status !== st) return false;
-    return true;
-  });
-
-  const sortBy = state.dashFilters.sort || 'next';
-  filtered.sort((a, b) => {
-    if (sortBy === 'name') return a.name.localeCompare(b.name);
-    if (sortBy === 'status') {
-      const rank = { needs_attention: 0, active: 1, paused: 2 };
-      return (rank[a.status] ?? 9) - (rank[b.status] ?? 9);
-    }
-    if (sortBy === 'posted') {
-      const pa = (a.today_slots || []).filter((s) => s.status === 'posted').length;
-      const pb = (b.today_slots || []).filter((s) => s.status === 'posted').length;
-      return pb - pa;
-    }
-    const na = a.next_planned?.planned_utc ? Date.parse(a.next_planned.planned_utc) : Number.MAX_SAFE_INTEGER;
-    const nb = b.next_planned?.planned_utc ? Date.parse(b.next_planned.planned_utc) : Number.MAX_SAFE_INTEGER;
-    return na - nb;
-  });
-
-  return filtered;
+function getNavItems(isAdmin) {
+  return [
+    { id: 'dashboard', section: 'workspace', mobileMain: true, label: t('navDashboard'), shortLabel: t('navDashboardShort'), icon: icons.dashboard(), cls: '' },
+    { id: 'posts', section: 'workspace', mobileMain: true, label: t('navPosts'), shortLabel: t('navPostsShort'), icon: icons.posts(), cls: '' },
+    { id: 'pages', section: 'workspace', mobileMain: true, label: t('navPages'), shortLabel: t('navPagesShort'), icon: icons.pages(), cls: 'nb-pages' },
+    { id: 'accounts', section: 'workspace', mobileMain: true, label: t('navAccounts'), shortLabel: t('navAccountsShort'), icon: icons.drive(), cls: 'nb-drive' },
+    { id: 'repost', section: 'workspace', mobileMain: true, label: t('navRepost'), shortLabel: t('navRepostShort'), icon: icons.repeat(), cls: 'nb-repost' },
+    ...(isAdmin ? [{ id: 'servers', section: 'system', mobileMain: false, label: t('navServers'), icon: icons.server(), cls: 'nb-servers' }] : []),
+    ...(isAdmin ? [{ id: 'licenses', section: 'system', mobileMain: false, label: t('navLicenses'), icon: icons.key(), cls: '' }] : []),
+    { id: 'logs', section: 'system', mobileMain: false, label: t('navLogs'), icon: icons.logs(), cls: '' },
+    { id: 'settings', section: 'system', mobileMain: false, label: t('navSettings'), icon: icons.settings(), cls: '' },
+  ];
 }
 
 function renderDashboard() {
-  const { globalPause, ownerGlobalPause, pages, accounts } = state.dashboard;
-  const isAdmin = state.role === 'admin';
-  const attentionPages = pages.filter(
-    (p) => p.status === 'needs_attention' || p.account_status === 'needs_attention'
-  );
-  const filteredPages = getFilteredPages();
-  const pageSize = 15;
-  const totalPages = Math.max(1, Math.ceil(filteredPages.length / pageSize));
-  const curPage = Math.max(1, Math.min(state.dashPageNum || 1, totalPages));
-  const pageSlice = filteredPages.slice((curPage - 1) * pageSize, curPage * pageSize);
-  const syncingAll = state.busy.has('sync-all-posts');
+  const { globalPause, ownerGlobalPause, pages } = state.dashboard;
+  const attentionPages = pages.filter((p) => getCombinedPageTodayMetrics(p, state.repostSources).attention);
 
   return `
     <div class="stack view-enter">
-      <div class="vh">
-        <div>
-          <h1>${esc(t('ccOverviewTitle'))}</h1>
-          <p>${esc(t('ccOverviewSub'))}</p>
-        </div>
-        <div class="vh-r">
-          <span class="bdg ${globalPause ? 'r' : 'g'}">${esc(globalPause ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
-          <button type="button" id="syncAllPostsBtn" class="btn acc" ${syncingAll ? 'disabled' : ''}>
-            ${syncingAll ? icons.spinner() : icons.refresh()}
-            <span>${esc(t('syncAllDriveBtn'))}</span>
-          </button>
-        </div>
-      </div>
-
       ${ownerGlobalPause ? `<div class="inline-alert inline-alert-warn">${icons.alertTriangle()}<strong>${esc(t('ownerPauseNoticeBanner'))}</strong></div>` : ''}
       ${globalPause ? `<div class="inline-alert inline-alert-danger">${icons.pause()}<strong>${esc(t('globalPauseActiveBanner'))}</strong></div>` : ''}
-
-      ${renderDashboardStats(pages, state.lang)}
-      ${renderAutomationFlowPanel(pages, state.repostSources, globalPause, state.lang)}
 
       ${
         attentionPages.length > 0
           ? `<section class="panel" aria-label="${esc(t('needsAttentionTitle'))}">
               <div class="ph">
-                <div class="row-start" style="color:var(--rd)">
+                <div class="row-start tone-rd">
                   ${icons.alertTriangle()}
                   <h2>${esc(t('needsAttentionTitle'))} (${attentionPages.length})</h2>
                 </div>
                 <span class="ml small-text muted">${esc(t('needsAttentionDesc'))}</span>
               </div>
-              <div class="flat-list" style="border:0;border-radius:0">
+              <div class="flat-list no-outer-border">
                 ${attentionPages
                   .slice(0, 5)
                   .map(
                     (p) => `
                   <div class="flat-row">
-                    <div class="min-w-0">
-                      <strong style="font-size:12.5px">${esc(p.name)}</strong>
+                    <div class="min-w-0 flex-1">
+                      <strong class="row-title">${esc(p.name)}</strong>
                       <div class="small-text muted">${esc(p.last_error || p.account_status)}</div>
                     </div>
-                    <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="history">${esc(t('detailsBtn'))}</button>
+                    <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="${p.last_error ? 'history' : 'source'}">${esc(t('detailsBtn'))}</button>
                   </div>`
                   )
                   .join('')}
@@ -1034,57 +1024,18 @@ function renderDashboard() {
           : ''
       }
 
+      ${renderDashboardStats(pages, state.repostSources, state.lang)}
+      ${renderAutomationFlowPanel(pages, state.repostSources, globalPause, state.lang)}
+
       ${
         pages.length === 0
           ? `<div class="panel empty-state">
               ${illustrations.noPages()}
               <h3>${esc(t('noPagesYet'))}</h3>
-              <p class="muted" style="max-width:440px">${esc(t('noPagesHint'))}</p>
-              <button type="button" class="btn acc" id="emptyGoAccountsBtn">${icons.accounts()}<span>${esc(t('goToAccountsCta'))}</span></button>
+              <p class="muted mw-440">${esc(t('noPagesHint'))}</p>
+              <button type="button" class="btn acc" id="emptyGoAccountsBtn">${icons.plus()}<span>${esc(t('addFirstPageCta'))}</span></button>
             </div>`
-          : `
-        <div class="tb">
-          <div class="srch">
-            ${icons.search()}
-            <input id="dashSearchInput" type="search" placeholder="${esc(t('searchPagesPlaceholder'))}" value="${esc(state.dashFilters.search)}" />
-          </div>
-          <select id="dashFilterAccount" class="select posts-page-filter" data-search="1" aria-label="${esc(t('accountLabel'))}">
-            <option value="" data-icon="accounts">${esc(t('filterAllAccounts'))}</option>
-            ${accounts.map((a) => `<option value="${a.id}" data-icon="accounts" ${state.dashFilters.accountId === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
-          </select>
-          <select id="dashSortSelect" class="select posts-page-filter" aria-label="${esc(t('sortLabel'))}">
-            <option value="next" data-icon="clock" ${state.dashFilters.sort === 'next' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortNext'))}</option>
-            <option value="name" data-icon="pages" ${state.dashFilters.sort === 'name' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortName'))}</option>
-            <option value="status" data-icon="zap" ${state.dashFilters.sort === 'status' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortStatus'))}</option>
-            <option value="posted" data-icon="flame" ${state.dashFilters.sort === 'posted' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortPosted'))}</option>
-          </select>
-          <div class="tabs" role="group" aria-label="${esc(t('pageStatusLabel'))}">
-            ${[
-              { v: '', lbl: t('ccTabAll') },
-              { v: 'active', lbl: t('status_active') },
-              { v: 'paused', lbl: t('status_paused') },
-              { v: 'needs_attention', lbl: t('ccTabAttention') },
-            ]
-              .map(
-                (chip) => `
-              <button type="button" class="tab ${state.dashFilters.status === chip.v ? 'on' : ''}" data-action="set-status-chip" data-val="${chip.v}">
-                ${esc(chip.lbl)}
-              </button>`
-              )
-              .join('')}
-          </div>
-        </div>
-
-        ${
-          filteredPages.length === 0
-            ? `<div class="panel empty-state">
-                ${illustrations.noSearch()}
-                <p class="muted">${esc(t('noFilterMatches'))}</p>
-                <button type="button" class="btn sm" id="clearDashFiltersBtn">${esc(t('clearFiltersBtn'))}</button>
-              </div>`
-            : renderDashboardPagesList(pageSlice, filteredPages.length, curPage, pageSize, state.lang, state.busy, isAdmin)
-        }
-      `
+          : ''
       }
     </div>
   `;
@@ -1096,11 +1047,16 @@ function renderPagesTab() {
   const f = state.pagesStatusFilter || '';
 
   const filtered = pages.filter((p) => {
+    const metrics = getCombinedPageTodayMetrics(p, state.repostSources);
     if (f === 'active' && p.status !== 'active') return false;
     if (f === 'paused' && p.status !== 'paused') return false;
-    if (f === 'attention' && p.status !== 'needs_attention' && p.account_status !== 'needs_attention') return false;
+    if (f === 'attention' && !metrics.attention) return false;
     if (q) {
-      const hay = `${p.name || ''} ${p.fb_page_id || ''} ${p.account_name || ''} ${p.media_folder_name || ''} ${p.captions_folder_name || ''}`.toLowerCase();
+      const repostText = (state.repostSources || [])
+        .filter((r) => Number(r.page_id) === Number(p.id))
+        .map((r) => `${r.name || ''} ${r.source_url || ''}`)
+        .join(' ');
+      const hay = `${p.name || ''} ${p.fb_page_id || ''} ${p.account_name || ''} ${p.media_folder_name || ''} ${p.captions_folder_name || ''} ${repostText}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1120,7 +1076,9 @@ function renderPagesTab() {
     f,
     state.pagesSearch,
     accounts,
+    state.repostSources,
     state.lang,
+    state.busy,
     state.role === 'admin'
   );
 }
@@ -1132,15 +1090,13 @@ function render() {
   const root = document.getElementById('app');
 
   if (state.checkingAuth) {
-    document.body.classList.remove('sb-open');
-    document.body.style.overflow = '';
+    document.body.classList.remove('is-modal-open');
     root.innerHTML = `<main class="content">${renderSkeletonGrid(4)}</main>`;
     return;
   }
 
   if (!state.authenticated) {
-    document.body.classList.remove('sb-open');
-    document.body.style.overflow = '';
+    document.body.classList.remove('is-modal-open');
     root.innerHTML = renderLogin();
     bindEvents();
     return;
@@ -1151,23 +1107,17 @@ function render() {
     state.tab = 'dashboard';
   }
 
-  document.body.classList.toggle('sb-open', Boolean(state.mobileSidebarOpen));
-  document.body.style.overflow = state.repostWizard.open ? 'hidden' : '';
+  document.body.classList.toggle(
+    'is-modal-open',
+    Boolean(state.repostWizard.open || state.moreSheetOpen || state.drawer || state.modal || state.confirm || state.palette.open)
+  );
 
-  const workspaceNav = [
-    { id: 'dashboard', label: t('navDashboard'), icon: icons.dashboard(), cls: '' },
-    { id: 'posts', label: t('navPosts'), icon: icons.posts(), cls: '' },
-    { id: 'pages', label: t('navPages'), icon: icons.pages(), cls: 'nb-pages' },
-    { id: 'accounts', label: t('navAccounts'), icon: icons.drive(), cls: 'nb-drive' },
-    { id: 'repost', label: t('navRepost'), icon: icons.repeat(), cls: 'nb-repost' },
-  ];
-  const systemNav = [
-    ...(isAdmin ? [{ id: 'servers', label: t('navServers'), icon: icons.server(), cls: 'nb-servers' }] : []),
-    ...(isAdmin ? [{ id: 'licenses', label: t('navLicenses'), icon: icons.key(), cls: '' }] : []),
-    { id: 'logs', label: t('navLogs'), icon: icons.logs(), cls: '' },
-    { id: 'settings', label: t('navSettings'), icon: icons.settings(), cls: '' },
-  ];
-  const allNav = [...workspaceNav, ...systemNav];
+  const navItems = getNavItems(isAdmin);
+  const workspaceNav = navItems.filter((n) => n.section === 'workspace');
+  const systemNav = navItems.filter((n) => n.section === 'system');
+  const mobileMainNav = navItems.filter((n) => n.mobileMain);
+  const mobileOverflowNav = navItems.filter((n) => !n.mobileMain);
+  const overflowIds = new Set(mobileOverflowNav.map((n) => n.id));
 
   let mainContent = '';
   if (state.initialLoading) {
@@ -1197,7 +1147,7 @@ function render() {
     (sum, p) => sum + (p.today_slots || []).filter((s) => s.status === 'pending' || s.status === 'posting').length,
     0
   );
-  const activeHeading = allNav.find((n) => n.id === state.tab)?.label || t('appName');
+  const activeHeading = navItems.find((n) => n.id === state.tab)?.label || t('appName');
   const workspaceSubText = isAdmin
     ? t('workspaceAdmin')
     : `${state.workspaceLabel || t('workspaceLicense')}${state.maxPages ? ` · ${t('workspaceMaxPages', { max: state.maxPages })}` : ''}`;
@@ -1236,35 +1186,28 @@ function render() {
           ${workspaceNav.map(renderNavBtn).join('')}
           <div class="nav-sec">${esc(t('navSecSystem'))}</div>
           ${systemNav.map(renderNavBtn).join('')}
-          <button type="button" class="nb mob-menu" id="sbLangBtn">
-            ${icons.globe()}<span>${esc(t('langToggle'))}</span>
-          </button>
         </nav>
 
         <div class="nb-user">
           <div class="av">${isAdmin ? 'AD' : 'RM'}</div>
-          <div class="nb-user-copy min-w-0" style="flex:1">
+          <div class="nb-user-copy min-w-0 flex-1">
             <b>${esc(state.workspaceLabel || t(isAdmin ? 'workspaceAdmin' : 'workspaceLicense'))}</b>
             <span>${esc(workspaceSubText)}</span>
           </div>
-          <button type="button" class="ico-btn" id="sidebarLogoutBtn" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}" style="width:30px;height:30px">
+          <button type="button" class="ico-btn ico-btn-sm" id="sidebarLogoutBtn" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
             ${icons.logout()}
           </button>
         </div>
       </aside>
-      <div class="sb-overlay" id="sbOverlay"></div>
 
       <div class="main">
         <header class="top">
-          <button type="button" class="ico-btn mob-menu" id="menuBtn" aria-label="Menu">
-            ${icons.menu()}
-          </button>
           <div class="top-head-text min-w-0">
             <div class="top-title" id="topTitle">${esc(activeHeading)}</div>
             <div class="top-sub" id="topSub">${esc(workspaceSubText)}</div>
           </div>
           <div class="sp"></div>
-          <button type="button" id="cmdPaletteBtn" class="cmd-trigger" aria-label="${esc(t('cmdButtonLabel'))}">
+          <button type="button" id="cmdPaletteBtn" class="cmd-trigger top-desk" aria-label="${esc(t('cmdButtonLabel'))}">
             ${icons.search()}
             <span>${esc(t('cmdButtonLabel'))}</span>
             <span class="kbd ltr">⌘K</span>
@@ -1279,46 +1222,39 @@ function render() {
             <i></i>
             <span>${esc(globalPaused ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
           </button>
-          <button type="button" id="refreshBtn" class="ico-btn topbar-desktop-only" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
+          <button type="button" id="refreshBtn" class="ico-btn top-desk" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
             ${state.busy.has('refresh') ? icons.spinner() : icons.refresh()}
           </button>
           <button type="button" id="themeToggleBtn" class="ico-btn" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
             ${isEffectiveDark() ? icons.sun() : icons.moon()}
           </button>
-          <button type="button" id="langToggleBtn" class="btn sm topbar-desktop-only">
+          <button type="button" id="langToggleBtn" class="btn sm">
             ${icons.globe()}<span>${esc(t('langToggle'))}</span>
           </button>
-          <button type="button" id="logoutBtn" class="ico-btn topbar-desktop-only" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
-            ${icons.logout()}
-          </button>
         </header>
+
+        ${state.offline ? `<div class="offline-banner" role="status">${icons.wifiOff()}<span>${esc(t('offlineBanner'))}</span></div>` : ''}
 
         <main class="content">${mainContent}</main>
       </div>
 
       <nav class="mob-nav" aria-label="Mobile navigation">
-        <button type="button" class="${state.tab === 'dashboard' ? 'on' : ''}" data-tab="dashboard">
-          ${icons.dashboard()}<span>${esc(t('navDashboard'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'posts' ? 'on' : ''}" data-tab="posts">
-          ${icons.posts()}<span>${esc(t('navPosts'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'pages' ? 'on' : ''}" data-tab="pages">
-          ${icons.pages()}<span>${esc(t('navPages'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'accounts' ? 'on' : ''}" data-tab="accounts">
-          ${icons.drive()}<span>${esc(t('navAccounts'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'repost' ? 'on' : ''}" data-tab="repost">
-          ${icons.repeat()}<span>${esc(t('navRepost'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'settings' ? 'on' : ''}" data-tab="settings">
-          ${icons.settings()}<span>${esc(t('navSettings'))}</span>
+        ${mobileMainNav
+          .map(
+            (n) => `
+          <button type="button" class="${state.tab === n.id && !state.moreSheetOpen ? 'on' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}">
+            ${n.icon}<span>${esc(n.shortLabel || n.label)}</span>
+          </button>`
+          )
+          .join('')}
+        <button type="button" id="mobMoreBtn" class="${state.moreSheetOpen || overflowIds.has(state.tab) ? 'on' : ''}" aria-expanded="${state.moreSheetOpen ? 'true' : 'false'}">
+          ${icons.moreHorizontal()}<span>${esc(t('navMore'))}</span>
         </button>
       </nav>
     </div>
 
-    ${renderPageDrawer(state.drawer, state.driveInfo, state.driveFolders, state.dashboard.uploadServers || [], state.lang, state.busy, isAdmin)}
+    ${renderMoreSheetModal(state.moreSheetOpen, mobileOverflowNav, state, state.lang)}
+    ${renderPageDrawer(state.drawer, state.driveInfo, state.driveFolders, state.dashboard.uploadServers || [], state.repostSources, state.lang, state.busy, isAdmin)}
     ${renderPickPagesModal(state.modal, state.lang)}
     ${renderRepostQueueModal(state.modal, state.lang, state.busy)}
     ${renderRepostWizardModal(state.repostWizard, state.dashboard.pages || [], state.lang, state.busy, isAdmin)}
@@ -1327,6 +1263,7 @@ function render() {
     ${state.toast ? `<div class="toast" role="status" aria-live="polite">${icons.checkCircle()}<span>${esc(state.toast)}</span></div>` : ''}
   `;
 
+  applyDynamicVisualProps();
   runCountUps();
   bindEvents();
   enhanceCustomSelects();
@@ -1339,7 +1276,7 @@ function switchTab(nextTab) {
   }
   withViewTransition(async () => {
     state.tab = nextTab;
-    state.mobileSidebarOpen = false;
+    state.moreSheetOpen = false;
     state.palette.open = false;
     if (nextTab === 'posts') {
       await loadPosts().catch((e) => showToast(e.message));
@@ -1354,6 +1291,26 @@ function switchTab(nextTab) {
     render();
     window.scrollTo({ top: 0, behavior: 'instant' });
   });
+}
+
+async function triggerInstallPwa() {
+  if (state.deferredInstallPrompt) {
+    try {
+      await state.deferredInstallPrompt.prompt();
+      const choice = await state.deferredInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        state.pwaInstalled = true;
+      }
+      state.deferredInstallPrompt = null;
+      state.moreSheetOpen = false;
+      render();
+    } catch {
+      // Ignore canceled install prompt
+    }
+  } else if (state.isIosSafari) {
+    state.moreSheetOpen = false;
+    showToast(t('pwaInstallIosHint'));
+  }
 }
 
 function triggerGlobalPauseConfirm() {
@@ -1382,7 +1339,6 @@ function bindEvents() {
 
   document.getElementById('langToggleBtn')?.addEventListener('click', toggleLanguage);
   document.getElementById('settingsLangBtn')?.addEventListener('click', toggleLanguage);
-  document.getElementById('sbLangBtn')?.addEventListener('click', toggleLanguage);
 
   document.getElementById('themeToggleBtn')?.addEventListener('click', () => {
     state.theme = isEffectiveDark() ? 'light' : 'dark';
@@ -1408,15 +1364,12 @@ function bindEvents() {
     render();
   });
 
-  document.getElementById('menuBtn')?.addEventListener('click', () => {
-    state.mobileSidebarOpen = !state.mobileSidebarOpen;
-    document.body.classList.toggle('sb-open', state.mobileSidebarOpen);
+  document.getElementById('mobMoreBtn')?.addEventListener('click', () => {
+    state.moreSheetOpen = !state.moreSheetOpen;
+    render();
   });
 
-  document.getElementById('sbOverlay')?.addEventListener('click', () => {
-    state.mobileSidebarOpen = false;
-    document.body.classList.remove('sb-open');
-  });
+  document.getElementById('settingsInstallPwaBtn')?.addEventListener('click', triggerInstallPwa);
 
   document.getElementById('cmdPaletteBtn')?.addEventListener('click', () => {
     state.palette = { open: true, query: '' };
@@ -1471,7 +1424,7 @@ function bindEvents() {
     state.role = null;
     state.workspaceLabel = '';
     state.maxPages = null;
-    state.mobileSidebarOpen = false;
+    state.moreSheetOpen = false;
     state.licenses = [];
     state.revealedLicenseIds = new Set();
     state.createdLicenseKey = '';
@@ -1532,9 +1485,21 @@ function bindEvents() {
     }
   }
 
-  document.getElementById('logoutBtn')?.addEventListener('click', performLogout);
   document.getElementById('sidebarLogoutBtn')?.addEventListener('click', performLogout);
   document.getElementById('refreshBtn')?.addEventListener('click', performRefresh);
+
+  document.getElementById('moreRefreshBtn')?.addEventListener('click', () => {
+    state.moreSheetOpen = false;
+    performRefresh();
+  });
+  document.getElementById('morePaletteBtn')?.addEventListener('click', () => {
+    state.moreSheetOpen = false;
+    state.palette = { open: true, query: '' };
+    render();
+    document.getElementById('paletteInput')?.focus();
+  });
+  document.getElementById('moreInstallPwaBtn')?.addEventListener('click', triggerInstallPwa);
+  document.getElementById('moreLogoutBtn')?.addEventListener('click', performLogout);
 
   async function runSyncAllDrive() {
     state.busy.add('sync-all-posts');
@@ -1569,18 +1534,7 @@ function bindEvents() {
   document.getElementById('pagesGoAccountsBtn')?.addEventListener('click', () => switchTab('accounts'));
   document.getElementById('globalPauseBtn')?.addEventListener('click', triggerGlobalPauseConfirm);
 
-  // Dashboard, Pages & Repost Search + Filters
-  document.getElementById('dashSearchInput')?.addEventListener('input', (e) => {
-    const pos = e.target.selectionStart;
-    state.dashFilters.search = e.target.value;
-    state.dashPageNum = 1;
-    render();
-    const el = document.getElementById('dashSearchInput');
-    if (el) {
-      el.focus();
-      el.setSelectionRange(pos, pos);
-    }
-  });
+  // Pages & Repost Search + Filters
   document.getElementById('pagesSearchInput')?.addEventListener('input', (e) => {
     const pos = e.target.selectionStart;
     state.pagesSearch = e.target.value;
@@ -1602,23 +1556,8 @@ function bindEvents() {
       el.setSelectionRange(pos, pos);
     }
   });
-  document.getElementById('dashFilterAccount')?.addEventListener('change', (e) => {
-    state.dashFilters.accountId = e.target.value;
-    state.dashPageNum = 1;
-    render();
-  });
-  document.getElementById('dashSortSelect')?.addEventListener('change', (e) => {
-    state.dashFilters.sort = e.target.value;
-    state.dashPageNum = 1;
-    render();
-  });
-  document.getElementById('clearDashFiltersBtn')?.addEventListener('click', () => {
-    state.dashFilters = { search: '', accountId: '', status: '', sort: 'next' };
-    state.dashPageNum = 1;
-    render();
-  });
 
-  // 2-Mode Facebook Token Form
+  // 2-Mode Facebook Token Form — always opens Content Source chooser on new page
   document.getElementById('manualTokenForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const inputEl = document.getElementById('manualTokenInput');
@@ -1639,8 +1578,8 @@ function bindEvents() {
       await loadAllData();
       if (res.mode === 'page') {
         showToast(t('pageConnectedSuccess', { name: res.page?.name || '' }));
-        if (state.driveInfo?.configured && res.page?.id) {
-          await openDrawer(res.page.id, 'drive');
+        if (res.page?.id) {
+          await openDrawer(res.page.id, 'source');
         }
       } else if (res.account?.id) {
         await openPickPagesModal(res.account.id);
@@ -1707,7 +1646,13 @@ function bindEvents() {
       const action = el.dataset.action;
       const id = Number(el.dataset.id);
 
-      if (action === 'close-drawer') {
+      if (action === 'close-more-sheet') {
+        state.moreSheetOpen = false;
+        render();
+      } else if (action === 'close-more-sheet-backdrop' && evt.target === el) {
+        state.moreSheetOpen = false;
+        render();
+      } else if (action === 'close-drawer') {
         state.drawer = null;
         render();
       } else if (action === 'close-drawer-backdrop' && evt.target === el) {
@@ -1741,8 +1686,7 @@ function bindEvents() {
       } else if (action === 'paginate') {
         const nextP = Math.max(1, Number(el.dataset.page || 1));
         const scope = el.dataset.scope;
-        if (scope === 'dash') state.dashPageNum = nextP;
-        else if (scope === 'pages') state.pagesPageNum = nextP;
+        if (scope === 'pages') state.pagesPageNum = nextP;
         else if (scope === 'posts') state.postsPageNum = nextP;
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1774,10 +1718,6 @@ function bindEvents() {
             }
           },
         };
-        render();
-      } else if (action === 'set-status-chip') {
-        state.dashFilters.status = el.dataset.val || '';
-        state.dashPageNum = 1;
         render();
       } else if (action === 'set-theme') {
         state.theme = el.dataset.val;
@@ -1819,6 +1759,14 @@ function bindEvents() {
       } else if (action === 'open-repost-wizard') {
         resetRepostWizard(null);
         state.repostWizard.open = true;
+        render();
+        document.getElementById('repostUrlInput')?.focus();
+      } else if (action === 'open-repost-wizard-for-page') {
+        state.drawer = null;
+        resetRepostWizard(null);
+        state.repostWizard.open = true;
+        state.repostWizard.form.page_id = String(id || '');
+        state.repostWizard.step = 1;
         render();
         document.getElementById('repostUrlInput')?.focus();
       } else if (action === 'close-repost-wiz') {
@@ -2004,7 +1952,7 @@ function bindEvents() {
             render();
             try {
               const res = await api(`/api/repost/sources/${id}/post-now`, { method: 'POST', body: '{}' });
-              await loadRepostSources();
+              await loadAllData();
               if (res?.status === 'dispatched') {
                 showToast(t('repostCloudPostToast'));
                 scheduleRepostCloudRefresh();
@@ -2096,10 +2044,18 @@ function bindEvents() {
         syncDrawerFormInputs();
         state.drawer.tab = el.dataset.tab;
         render();
-        if (state.drawer.tab === 'drive' && state.driveInfo?.configured && !state.driveFolders) {
+        if ((state.drawer.tab === 'source' || state.drawer.tab === 'drive') && state.driveInfo?.configured && !state.driveFolders) {
           loadDriveFoldersIntoDrawer();
         } else if (state.drawer.tab === 'preview' && !state.drawer.preview && !state.drawer.previewLoading) {
           loadDrawerPreview();
+        }
+      } else if (action === 'set-drawer-source-mode' && state.drawer) {
+        syncDrawerFormInputs();
+        const nextMode = el.dataset.val === 'repost' ? 'repost' : el.dataset.val === 'both' ? 'both' : 'drive';
+        state.drawer.sourceMode = nextMode;
+        render();
+        if ((nextMode === 'drive' || nextMode === 'both') && state.driveInfo?.configured && !state.driveFolders) {
+          loadDriveFoldersIntoDrawer();
         }
       } else if (action === 'set-slot-period' && state.drawer) {
         syncDrawerFormInputs();
@@ -2259,6 +2215,17 @@ function bindEvents() {
     });
   });
 
+  // Keyboard activation for clickable flow Page cards
+  document.querySelectorAll('#flowStage .fp[role="button"]').forEach((el) => {
+    el.addEventListener('keydown', async (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        const id = Number(el.dataset.id);
+        if (id) await openDrawer(id, el.dataset.drawerTab || 'schedule');
+      }
+    });
+  });
+
   // Confirm modal OK
   document.getElementById('confirmOkBtn')?.addEventListener('click', async () => {
     const fn = state.confirm?.onConfirm;
@@ -2270,7 +2237,7 @@ function bindEvents() {
     }
   });
 
-  // Pick Pages modal
+  // Pick Pages modal — adding a page prompts unified Content Source setup
   document.querySelectorAll('.pick-page-cb').forEach((cb) => {
     cb.addEventListener('change', () => {
       if (state.modal?.type !== 'pickPages') return;
@@ -2282,12 +2249,21 @@ function bindEvents() {
   document.getElementById('savePickedPagesBtn')?.addEventListener('click', async () => {
     if (state.modal?.type !== 'pickPages') return;
     const fbPageIds = Array.from(state.modal.selected);
+    const beforeIds = new Set((state.dashboard?.pages || []).map((p) => Number(p.id)));
     try {
       await api(`/api/accounts/${state.modal.accountId}/pages`, { method: 'POST', body: JSON.stringify({ fbPageIds }) });
       state.modal = null;
       await loadAllData();
+      const newPages = (state.dashboard?.pages || []).filter((p) => !beforeIds.has(Number(p.id)));
       state.tab = 'pages';
-      render();
+      if (newPages.length === 1) {
+        await openDrawer(newPages[0].id, 'source');
+      } else if (newPages.length > 1) {
+        render();
+        showToast(t('addPagesToastPickSource'));
+      } else {
+        render();
+      }
     } catch (err) {
       showToast(err.message);
     }
@@ -2624,10 +2600,10 @@ function bindEvents() {
     const customWrap = document.getElementById('customTzWrap');
     const customInput = document.getElementById('editTzCustom');
     if (e.target.value === '__custom__') {
-      customWrap.style.display = '';
+      customWrap?.classList.remove('is-hidden');
     } else {
-      customWrap.style.display = 'none';
-      customInput.value = e.target.value;
+      customWrap?.classList.add('is-hidden');
+      if (customInput) customInput.value = e.target.value;
     }
   });
 
@@ -2793,12 +2769,10 @@ document.addEventListener('keydown', (e) => {
     closeAllCustomSelects();
     return;
   }
-  if (state.mobileSidebarOpen) {
-    state.mobileSidebarOpen = false;
-    document.body.classList.remove('sb-open');
-    return;
-  }
-  if (state.palette.open) {
+  if (state.moreSheetOpen) {
+    state.moreSheetOpen = false;
+    render();
+  } else if (state.palette.open) {
     state.palette.open = false;
     render();
   } else if (state.confirm) {
@@ -2816,8 +2790,36 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+function registerPwaHooks() {
+  if ('serviceWorker' in navigator && !window.RMDesktop?.isDesktop) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    render();
+  });
+  window.addEventListener('appinstalled', () => {
+    state.pwaInstalled = true;
+    state.deferredInstallPrompt = null;
+    render();
+  });
+  window.addEventListener('online', () => {
+    state.offline = false;
+    render();
+  });
+  window.addEventListener('offline', () => {
+    state.offline = true;
+    render();
+  });
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (state.theme === 'system') applyPreferences();
+  });
+}
+
 async function init() {
   applyPreferences();
+  registerPwaHooks();
   const url = new URL(window.location.href);
   const tabParam = url.searchParams.get('tab');
   const fbError = url.searchParams.get('fb_error');

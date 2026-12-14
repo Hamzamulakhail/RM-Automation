@@ -68,7 +68,7 @@ export function formatExactUtc(isoStr) {
 }
 
 export function minutesFromHHMM(hhmm) {
-  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || '').trim());
+  const m = /(?:^\d{4}-\d{2}-\d{2}[T\s])?(\d{1,2}):(\d{2})/.exec(String(hhmm || '').trim());
   if (!m) return null;
   const h = Number(m[1]);
   const min = Number(m[2]);

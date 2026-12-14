@@ -693,8 +693,11 @@ async function handleDashboard(env, auth) {
   const accScope = licenseScopeSql('license_id', auth.licenseId);
   const srvScope = licenseScopeSql('us.license_id', auth.licenseId);
   const srvPgScope = licenseScopeSql('pg.license_id', auth.licenseId);
+  const rsScope = licenseScopeSql('rs.license_id', auth.licenseId);
+  const rqScope = licenseScopeSql('rq.license_id', auth.licenseId);
+  const cutoff48hIso = new Date(nowMs - 48 * 3600_000).toISOString();
 
-  const [settingsRes, pagesRes, planRes, blockedRes, accountsRes, serversRes] = await env.DB.batch([
+  const [settingsRes, pagesRes, planRes, blockedRes, accountsRes, serversRes, repostSourcesRes, repostRecentQueueRes] = await env.DB.batch([
     env.DB.prepare(`SELECT value FROM settings WHERE key = 'global_pause'`),
     env.DB.prepare(
       `SELECT
@@ -739,7 +742,7 @@ async function handleDashboard(env, auth) {
     env.DB.prepare(
       `SELECT id, name, status, last_error, token_kind FROM accounts WHERE ${accScope.sql}`
     ).bind(...accScope.params),
-      env.DB.prepare(
+    env.DB.prepare(
       `SELECT us.id, us.name, us.relay_url,
               CASE WHEN COALESCE(us.encrypted_relay_secret, '') != '' THEN 1 ELSE 0 END AS has_secret,
               COALESCE(us.is_default, 0) AS is_default,
@@ -749,6 +752,24 @@ async function handleDashboard(env, auth) {
        WHERE ${srvScope.sql}
        ORDER BY us.is_default DESC, us.name ASC, us.id DESC`
     ).bind(...srvPgScope.params, ...srvScope.params),
+    env.DB.prepare(
+      `SELECT rs.id, rs.page_id, rs.name, rs.platform, rs.source_url, rs.status, rs.instant_mode,
+              rs.slots, rs.timezone, rs.daily_cap, rs.last_error, rs.last_posted_at,
+              (SELECT COUNT(*) FROM repost_queue rq WHERE rq.source_id = rs.id AND rq.status = 'queued') AS queued_count
+       FROM repost_sources rs
+       WHERE ${rsScope.sql}
+       ORDER BY rs.id DESC`
+    ).bind(...rsScope.params),
+    env.DB.prepare(
+      `SELECT rq.source_id, rq.page_id, rq.status, rq.posted_at, rq.claimed_at, rq.next_attempt_utc, rq.created_at
+       FROM repost_queue rq
+       WHERE ${rqScope.sql}
+         AND (
+           (rq.status = 'posted' AND rq.posted_at >= ?)
+           OR rq.status = 'posting'
+           OR (rq.status = 'failed' AND (rq.created_at >= ? OR rq.claimed_at >= ? OR rq.next_attempt_utc >= ?))
+         )`
+    ).bind(...rqScope.params, cutoff48hIso, cutoff48hIso, cutoff48hIso, cutoff48hIso),
   ]);
 
   const ownerGlobalPause = settingsRes.results?.[0]?.value === '1';
@@ -776,6 +797,93 @@ async function handleDashboard(env, auth) {
     }
   }
 
+  const pageTzById = new Map((pagesRes.results || []).map((p) => [Number(p.id), p.timezone || 'America/New_York']));
+  const repostStatsBySource = new Map();
+  for (const rs of repostSourcesRes.results || []) {
+    const tz = rs.timezone || pageTzById.get(Number(rs.page_id)) || 'America/New_York';
+    const localParts = getLocalParts(nowMs, tz);
+    repostStatsBySource.set(Number(rs.id), {
+      tz,
+      localDate: localParts.localDate,
+      localTime: localParts.localTime,
+      postedToday: 0,
+      postingCount: 0,
+      failedToday: 0,
+    });
+  }
+  for (const rq of repostRecentQueueRes.results || []) {
+    const st = repostStatsBySource.get(Number(rq.source_id));
+    if (!st) continue;
+    if (rq.status === 'posting') {
+      st.postingCount++;
+    } else if (rq.status === 'posted' && rq.posted_at) {
+      const ms = Date.parse(rq.posted_at);
+      if (!Number.isNaN(ms)) {
+        const dStr = getLocalParts(ms, st.tz).localDate;
+        if (dStr === st.localDate) st.postedToday++;
+        if (dailyPosted.has(dStr)) {
+          dailyPosted.set(dStr, dailyPosted.get(dStr) + 1);
+          dailyPlanned.set(dStr, dailyPlanned.get(dStr) + 1);
+        }
+      }
+    } else if (rq.status === 'failed') {
+      const refIso = rq.claimed_at || rq.created_at || rq.next_attempt_utc;
+      const ms = refIso ? Date.parse(refIso) : NaN;
+      if (!Number.isNaN(ms)) {
+        const dStr = getLocalParts(ms, st.tz).localDate;
+        if (dStr === st.localDate) st.failedToday++;
+        if (dailyFailed.has(dStr)) dailyFailed.set(dStr, dailyFailed.get(dStr) + 1);
+      }
+    }
+  }
+
+  const repostByPage = new Map();
+  for (const rs of repostSourcesRes.results || []) {
+    const pid = Number(rs.page_id);
+    if (!repostByPage.has(pid)) repostByPage.set(pid, []);
+    const st = repostStatsBySource.get(Number(rs.id));
+    let rsSlots = [];
+    try {
+      rsSlots = JSON.parse(rs.slots || '[]');
+    } catch {
+      rsSlots = [];
+    }
+    const sortedSlots = Array.isArray(rsSlots) ? [...rsSlots].sort() : [];
+    const cap = Math.max(1, Number(rs.daily_cap || sortedSlots.length || 3));
+    const queuedCount = Number(rs.queued_count || 0);
+    const postedToday = st?.postedToday || 0;
+    const postingCount = st?.postingCount || 0;
+    const failedToday = st?.failedToday || 0;
+    const pendingToday =
+      rs.status === 'active'
+        ? Math.max(0, Math.min(queuedCount, cap - postedToday)) + postingCount
+        : postingCount;
+
+    let nextSlotLocal = null;
+    if (rs.status === 'active' && queuedCount > 0 && postedToday < cap && sortedSlots.length > 0 && st) {
+      const nowHHMM = st.localTime.slice(0, 5);
+      const upcoming = sortedSlots.find((s) => s > nowHHMM);
+      if (upcoming) nextSlotLocal = `${st.localDate}T${upcoming}:00`;
+    }
+
+    repostByPage.get(pid).push({
+      id: Number(rs.id),
+      name: rs.name,
+      platform: rs.platform,
+      source_url: rs.source_url,
+      status: rs.status,
+      instant_mode: Number(rs.instant_mode || 0),
+      slots: sortedSlots,
+      daily_cap: cap,
+      queued_count: queuedCount,
+      posted_today: postedToday,
+      pending_today: pendingToday,
+      failed_today: failedToday,
+      next_slot_local: nextSlotLocal,
+      last_error: rs.last_error || null,
+    });
+  }
+
   const isAdmin = auth.role === 'admin';
   const pages = (pagesRes.results || []).map((p) => {
     const localParts = getLocalParts(nowMs, p.timezone);
@@ -787,6 +895,15 @@ async function handleDashboard(env, auth) {
     } catch {
       parsedSlots = [];
     }
+    const pageReposts = repostByPage.get(Number(p.id)) || [];
+    const repostPostedToday = pageReposts.reduce((s, r) => s + r.posted_today, 0);
+    const repostPendingToday = pageReposts.reduce((s, r) => s + r.pending_today, 0);
+    const repostFailedToday = pageReposts.reduce((s, r) => s + r.failed_today, 0);
+    const repostNextLocal =
+      pageReposts
+        .map((r) => r.next_slot_local)
+        .filter(Boolean)
+        .sort()[0] || null;
 
     return {
       ...p,
@@ -800,6 +917,11 @@ async function handleDashboard(env, auth) {
       local_date: localParts.localDate,
       local_time: localParts.localTime,
       today_slots: todaySlots,
+      repost_sources: pageReposts,
+      repost_posted_today: repostPostedToday,
+      repost_pending_today: repostPendingToday,
+      repost_failed_today: repostFailedToday,
+      repost_next_local: repostNextLocal,
       next_planned: nextPending
         ? {
             planned_local: nextPending.planned_local,
@@ -814,7 +936,10 @@ async function handleDashboard(env, auth) {
   });
 
   const needsAttentionPages = pages.filter(
-    (p) => p.status === 'needs_attention' || p.account_status === 'needs_attention'
+    (p) =>
+      p.status === 'needs_attention' ||
+      p.account_status === 'needs_attention' ||
+      (p.repost_sources || []).some((r) => r.status === 'needs_attention')
   );
 
   const uploadServers = isAdmin
@@ -2319,8 +2444,10 @@ async function handleTestRepostEngine(request, env, auth) {
 async function handleListRepostSources(env, auth) {
   const scope = licenseScopeSql('rs.license_id', auth.licenseId);
   const qScope = licenseScopeSql('rq.license_id', auth.licenseId);
+  const nowMs = Date.now();
+  const cutoff48hIso = new Date(nowMs - 48 * 3600_000).toISOString();
 
-  const [engineCfg, sourcesRes, previewQueueRes] = await Promise.all([
+  const [engineCfg, sourcesRes, previewQueueRes, recentQueueRes] = await Promise.all([
     getRepostEngineConfig(env, auth.licenseId),
     env.DB.prepare(
       `SELECT rs.*,
@@ -2350,6 +2477,18 @@ async function handleListRepostSources(env, auth) {
     )
       .bind(...qScope.params)
       .all(),
+    env.DB.prepare(
+      `SELECT rq.source_id, rq.status, rq.posted_at, rq.claimed_at, rq.next_attempt_utc, rq.created_at
+       FROM repost_queue rq
+       WHERE ${qScope.sql}
+         AND (
+           (rq.status = 'posted' AND rq.posted_at >= ?)
+           OR rq.status = 'posting'
+           OR (rq.status = 'failed' AND (rq.created_at >= ? OR rq.claimed_at >= ? OR rq.next_attempt_utc >= ?))
+         )`
+    )
+      .bind(...qScope.params, cutoff48hIso, cutoff48hIso, cutoff48hIso, cutoff48hIso)
+      .all(),
   ]);
 
   const queueBySource = new Map();
@@ -2357,6 +2496,35 @@ async function handleListRepostSources(env, auth) {
     if (!queueBySource.has(item.source_id)) queueBySource.set(item.source_id, []);
     const list = queueBySource.get(item.source_id);
     if (list.length < 6) list.push(item);
+  }
+
+  const todayStatsMap = new Map();
+  for (const s of sourcesRes.results || []) {
+    const tz = s.timezone || s.page_timezone || 'America/New_York';
+    todayStatsMap.set(Number(s.id), {
+      tz,
+      localDate: getLocalParts(nowMs, tz).localDate,
+      postedToday: 0,
+      failedToday: 0,
+      postingCount: 0,
+    });
+  }
+  for (const rq of recentQueueRes.results || []) {
+    const st = todayStatsMap.get(Number(rq.source_id));
+    if (!st) continue;
+    if (rq.status === 'posting') {
+      st.postingCount++;
+    } else if (rq.status === 'posted' && rq.posted_at) {
+      const ms = Date.parse(rq.posted_at);
+      if (!Number.isNaN(ms) && getLocalParts(ms, st.tz).localDate === st.localDate) {
+        st.postedToday++;
+      }
+    } else if (rq.status === 'failed') {
+      const ms = Date.parse(rq.claimed_at || rq.created_at || rq.next_attempt_utc || '');
+      if (!Number.isNaN(ms) && getLocalParts(ms, st.tz).localDate === st.localDate) {
+        st.failedToday++;
+      }
+    }
   }
 
   const isAdmin = auth.role === 'admin';
@@ -2367,6 +2535,15 @@ async function handleListRepostSources(env, auth) {
     } catch {
       slots = [];
     }
+    const st = todayStatsMap.get(Number(s.id));
+    const queuedCount = Number(s.queued_count || 0);
+    const postedToday = st?.postedToday || 0;
+    const cap = Math.max(1, Number(s.daily_cap || (Array.isArray(slots) ? slots.length : 3) || 3));
+    const pendingToday =
+      s.status === 'active'
+        ? Math.max(0, Math.min(queuedCount, cap - postedToday)) + (st?.postingCount || 0)
+        : st?.postingCount || 0;
+
     return {
       ...s,
       media_mode: ['auto', 'video_only', 'photo_only'].includes(s.media_mode) ? s.media_mode : 'auto',
@@ -2376,9 +2553,12 @@ async function handleListRepostSources(env, auth) {
       upload_server_name: isAdmin ? s.upload_server_name || '' : '',
       effective_relay_url: isAdmin ? s.effective_relay_url || '' : '',
       slots,
-      queued_count: Number(s.queued_count || 0),
+      queued_count: queuedCount,
       posted_items_count: Number(s.posted_items_count || 0),
       failed_count: Number(s.failed_count || 0),
+      posted_today_count: postedToday,
+      pending_today_count: pendingToday,
+      failed_today_count: st?.failedToday || 0,
       preview_items: queueBySource.get(s.id) || [],
     };
   });
@@ -3183,7 +3363,9 @@ export default {
       }
 
       if (env.ASSETS) {
-        return withSecurityHeaders(await env.ASSETS.fetch(request), { noStore: false });
+        const assetRes = await env.ASSETS.fetch(request);
+        const noStore = path === '/sw.js';
+        return withSecurityHeaders(assetRes, { noStore });
       }
       return withSecurityHeaders(new Response('Not Found', { status: 404 }));
     } catch (err) {

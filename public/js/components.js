@@ -24,16 +24,191 @@ export const COMMON_TIMEZONES = [
 ];
 
 export const ACCENT_PRESETS = [
-  { id: 'aurora', c1: '#7567f2', c2: '#52a5f7' },
+  { id: 'aurora', c1: '#7c6af6', c2: '#38bdf8' },
   { id: 'violet', c1: '#8b5cf6', c2: '#ec4899' },
   { id: 'emerald', c1: '#10b981', c2: '#06b6d4' },
   { id: 'amber', c1: '#f59e0b', c2: '#ea580c' },
   { id: 'rose', c1: '#f43f5e', c2: '#ec4899' },
 ];
 
-export function renderAvatar(name, pictureUrl = '', sizePx = 34, toneColor = 'var(--ac)') {
+export function getPlatformMeta(platform) {
+  switch (String(platform || '').toLowerCase()) {
+    case 'youtube':
+      return { key: 'yt', label: 'YouTube', tone: 'yt', icon: icons.youtube() };
+    case 'tiktok':
+      return { key: 'tt', label: 'TikTok', tone: 'bl', icon: icons.tiktok() };
+    case 'instagram':
+      return { key: 'ig', label: 'Instagram', tone: 'am', icon: icons.instagram() };
+    case 'facebook':
+      return { key: 'fb', label: 'Facebook', tone: 'fb', icon: icons.facebook() };
+    case 'x':
+      return { key: 'x', label: 'X', tone: 'mu', icon: icons.xSocial() };
+    case 'vimeo':
+      return { key: 'vm', label: 'Vimeo', tone: 'vm', icon: icons.vimeo() };
+    default:
+      return { key: 'link', label: 'Direct URL', tone: 'ac', icon: icons.link() };
+  }
+}
+
+export function platformLabel(p) {
+  return getPlatformMeta(p).label;
+}
+
+function formatChannelHandle(src) {
+  if (!src) return '';
+  const name = String(src.name || '').trim();
+  if (name) return name;
+  try {
+    const u = new URL(src.source_url || '');
+    const seg = u.pathname.split('/').filter(Boolean)[0] || u.hostname;
+    return seg;
+  } catch {
+    return platformLabel(src.platform);
+  }
+}
+
+export function getPageRepostSources(page, repostSources = []) {
+  if (Array.isArray(page?.repost_sources) && page.repost_sources.length > 0) {
+    return page.repost_sources;
+  }
+  return (repostSources || []).filter((r) => Number(r.page_id) === Number(page?.id));
+}
+
+export function getPageSourceInfo(page, repostSources = [], lang = 'ps') {
+  const t = (k, v) => translate(lang, k, v);
+  const hasDrive = Boolean(page?.captions_folder_id && page?.media_folder_id);
+  const reposts = getPageRepostSources(page, repostSources);
+  const hasRepost = reposts.length > 0;
+  const primaryRepost = reposts.find((r) => r.status === 'active') || reposts[0] || null;
+
+  const driveName = page?.media_folder_name || page?.captions_folder_name || 'Drive';
+  const repostHandle = primaryRepost
+    ? `${formatChannelHandle(primaryRepost)}${reposts.length > 1 ? ` +${reposts.length - 1}` : ''}`
+    : '';
+
+  if (hasDrive && hasRepost) {
+    return {
+      mode: 'both',
+      hasDrive: true,
+      hasRepost: true,
+      reposts,
+      primaryRepost,
+      chipText: t('sourceBothLabel'),
+      chipDetail: `${driveName} + ${repostHandle}`,
+      tone: 'ac',
+      icon: icons.sparkles(),
+    };
+  }
+  if (hasDrive) {
+    return {
+      mode: 'drive',
+      hasDrive: true,
+      hasRepost: false,
+      reposts: [],
+      primaryRepost: null,
+      chipText: `${t('sourceDrivePrefix')}: ${driveName}`,
+      chipDetail: `${page.captions_folder_name || 'Captions'} / ${driveName}`,
+      tone: 'bl',
+      icon: icons.drive(),
+    };
+  }
+  if (hasRepost) {
+    const pm = getPlatformMeta(primaryRepost?.platform);
+    return {
+      mode: 'repost',
+      hasDrive: false,
+      hasRepost: true,
+      reposts,
+      primaryRepost,
+      chipText: `${t('sourceRepostPrefix')}: ${repostHandle}`,
+      chipDetail: `${pm.label} · ${t(`sort_${primaryRepost?.sort_order || 'viral'}`)}`,
+      tone: 'bl',
+      icon: pm.icon,
+    };
+  }
+  return {
+    mode: 'none',
+    hasDrive: false,
+    hasRepost: false,
+    reposts: [],
+    primaryRepost: null,
+    chipText: t('sourceNoneWarn'),
+    chipDetail: t('sourceNoneHint'),
+    tone: 'am',
+    icon: icons.alertTriangle(),
+  };
+}
+
+export function getCombinedPageTodayMetrics(page, repostSources = []) {
+  const driveSlots = page?.today_slots || [];
+  let drivePosted = 0;
+  let drivePending = 0;
+  let driveFailed = 0;
+  for (const s of driveSlots) {
+    if (s.status === 'posted') drivePosted++;
+    else if (s.status === 'pending' || s.status === 'posting') drivePending++;
+    else if (s.status === 'failed') driveFailed++;
+  }
+
+  const linkedReposts = getPageRepostSources(page, repostSources);
+  const repostPosted =
+    page?.repost_posted_today != null
+      ? Number(page.repost_posted_today || 0)
+      : linkedReposts.reduce((sum, r) => sum + Number(r.posted_today_count || 0), 0);
+  const repostPending =
+    page?.repost_pending_today != null
+      ? Number(page.repost_pending_today || 0)
+      : linkedReposts.reduce((sum, r) => sum + Number(r.pending_today_count || 0), 0);
+  const repostFailed =
+    page?.repost_failed_today != null
+      ? Number(page.repost_failed_today || 0)
+      : linkedReposts.reduce((sum, r) => sum + Number(r.failed_today_count || 0), 0);
+
+  const posted = drivePosted + repostPosted;
+  const pending = drivePending + repostPending;
+  const failed = driveFailed + repostFailed;
+  const total = posted + pending + failed;
+
+  const hasInstant = linkedReposts.some((r) => r.status === 'active' && Number(r.instant_mode || 0) === 1);
+  const nextUtcCandidates = [];
+  if (page?.next_planned?.planned_utc) {
+    const ms = Date.parse(page.next_planned.planned_utc);
+    if (!Number.isNaN(ms)) {
+      nextUtcCandidates.push({ ms, local: page.next_planned.planned_local });
+    }
+  }
+  if (page?.repost_next_local && page?.repost_next_utc) {
+    const ms = Date.parse(page.repost_next_utc);
+    if (!Number.isNaN(ms)) {
+      nextUtcCandidates.push({ ms, local: page.repost_next_local });
+    }
+  }
+  nextUtcCandidates.sort((a, b) => a.ms - b.ms);
+  const nextLocal = nextUtcCandidates[0]?.local || page?.next_planned?.planned_local || page?.repost_next_local || '';
+  const nextMs = nextUtcCandidates[0]?.ms || null;
+
+  const attention =
+    page?.status === 'needs_attention' ||
+    page?.account_status === 'needs_attention' ||
+    linkedReposts.some((r) => r.status === 'needs_attention');
+
+  return {
+    posted,
+    pending,
+    failed,
+    total,
+    pct: total > 0 ? Math.min(100, Math.round((posted / total) * 100)) : 0,
+    hasInstant,
+    nextLocal,
+    nextMs,
+    attention,
+  };
+}
+
+export function renderAvatar(name, pictureUrl = '', size = 'md', tone = 'ac') {
+  const sizeCls = size === 'sm' ? 'av-sm' : size === 'lg' ? 'av-lg' : 'av-md';
   return `
-    <span class="lr-av" style="width:${sizePx}px;height:${sizePx}px;--c:${toneColor}">
+    <span class="lr-av ${sizeCls} tone-${esc(tone)}">
       <span>${esc(getInitials(name))}</span>
       ${
         pictureUrl
@@ -60,7 +235,7 @@ export function renderSkeletonGrid(count = 4) {
       () => `
       <div class="panel skeleton-card" aria-hidden="true">
         <div class="skeleton-line w-40"></div>
-        <div class="skeleton-line w-60" style="height:28px"></div>
+        <div class="skeleton-line w-60 h-skel-md"></div>
         <div class="skeleton-line w-80"></div>
       </div>`
     )
@@ -91,26 +266,10 @@ export function renderPaginationBar(total, pageNum, pageSize, scope, lang) {
   `;
 }
 
-function getPlatformMeta(platform) {
-  switch (String(platform || '').toLowerCase()) {
-    case 'youtube':
-      return { key: 'yt', label: 'YouTube', color: '#ef6b73', icon: icons.youtube() };
-    case 'tiktok':
-      return { key: 'tt', label: 'TikTok', color: 'var(--bl)', icon: icons.tiktok() };
-    case 'instagram':
-      return { key: 'ig', label: 'Instagram', color: 'var(--am)', icon: icons.instagram() };
-    case 'facebook':
-      return { key: 'fb', label: 'Facebook', color: '#4285f4', icon: icons.facebook() };
-    case 'x':
-      return { key: 'x', label: 'X', color: 'var(--mu)', icon: icons.xSocial() };
-    case 'vimeo':
-      return { key: 'vm', label: 'Vimeo', color: '#1ab7ea', icon: icons.vimeo() };
-    default:
-      return { key: 'link', label: 'Direct URL', color: 'var(--ac2)', icon: icons.link() };
-  }
-}
-
-export function renderDashboardStats(pages, lang) {
+/* ==========================================================================
+   Dashboard KPIs (Exact Spec: 1. Connected Pages, 2. Posted Today, 3. Remaining/Pending, 4. Failed Today)
+   ========================================================================== */
+export function renderDashboardStats(pages, repostSources, lang) {
   const t = (k, v) => translate(lang, k, v);
   let postedToday = 0;
   let plannedToday = 0;
@@ -121,50 +280,52 @@ export function renderDashboardStats(pages, lang) {
   let pausedCount = 0;
   let earliestNext = null;
 
-  for (const p of pages) {
+  for (const p of pages || []) {
     if (p.status === 'active') activeCount++;
     else if (p.status === 'paused') pausedCount++;
-    if (p.status === 'needs_attention' || p.account_status === 'needs_attention') attentionCount++;
-    if (p.next_planned?.planned_utc) {
-      const ms = Date.parse(p.next_planned.planned_utc);
-      if (!Number.isNaN(ms) && (!earliestNext || ms < earliestNext.ms)) {
-        earliestNext = { ms, local: p.next_planned.planned_local };
-      }
-    }
-    for (const s of p.today_slots || []) {
-      plannedToday++;
-      if (s.status === 'posted') postedToday++;
-      else if (s.status === 'pending' || s.status === 'posting') pendingToday++;
-      else if (s.status === 'failed') failedToday++;
+
+    const m = getCombinedPageTodayMetrics(p, repostSources);
+    postedToday += m.posted;
+    pendingToday += m.pending;
+    failedToday += m.failed;
+    plannedToday += m.total;
+    if (m.attention) attentionCount++;
+    if (m.nextMs && (!earliestNext || m.nextMs < earliestNext.ms)) {
+      earliestNext = { ms: m.nextMs, local: m.nextLocal };
     }
   }
 
   const nextSub = earliestNext
     ? t('ccNextPostAt', { time: formatTime12h(earliestNext.local) })
     : t('noNextPlanned');
-  const failCount = failedToday + attentionCount;
+  const failSub =
+    attentionCount > 0
+      ? t('heroSystemAttention', { n: attentionCount })
+      : failedToday > 0
+        ? t('ccFailedPostsSub', { n: failedToday })
+        : t('ccZeroErrors');
 
   return `
     <section class="stats" aria-label="KPI Summary">
-      <article class="stat" style="--c:var(--gr)">
+      <article class="stat tone-bl">
+        <div class="stat-lbl"><span>${esc(t('statConnectedPages'))}</span><i></i></div>
+        <strong class="ltr tabular" data-countup="${(pages || []).length}">${(pages || []).length}</strong>
+        <p>${esc(t('ccActivePausedCount', { active: activeCount, paused: pausedCount }))}</p>
+      </article>
+      <article class="stat tone-gr">
         <div class="stat-lbl"><span>${esc(t('statPostsToday'))}</span><i></i></div>
         <strong class="ltr tabular" data-countup="${postedToday}">${postedToday}</strong>
         <p>${esc(t('ccOfPlanned', { posted: postedToday, total: plannedToday }))}</p>
       </article>
-      <article class="stat" style="--c:var(--ac)">
-        <div class="stat-lbl"><span>${esc(t('statPending'))}</span><i></i></div>
+      <article class="stat tone-ac">
+        <div class="stat-lbl"><span>${esc(t('statRemainingPending'))}</span><i></i></div>
         <strong class="ltr tabular" data-countup="${pendingToday}">${pendingToday}</strong>
         <p>${esc(nextSub)}</p>
       </article>
-      <article class="stat" style="--c:var(--rd)">
-        <div class="stat-lbl"><span>${esc(t('statFailed'))}</span><i></i></div>
-        <strong class="ltr tabular" data-countup="${failCount}">${failCount}</strong>
-        <p>${esc(failCount > 0 ? t('heroSystemAttention', { n: Math.max(attentionCount, failCount) }) : t('ccZeroErrors'))}</p>
-      </article>
-      <article class="stat" style="--c:var(--bl)">
-        <div class="stat-lbl"><span>${esc(t('ccConnectedPagesStat'))}</span><i></i></div>
-        <strong class="ltr tabular" data-countup="${pages.length}">${pages.length}</strong>
-        <p>${esc(t('ccActivePausedCount', { active: activeCount, paused: pausedCount }))}</p>
+      <article class="stat tone-rd">
+        <div class="stat-lbl"><span>${esc(t('statFailedToday'))}</span><i></i></div>
+        <strong class="ltr tabular" data-countup="${failedToday}">${failedToday}</strong>
+        <p>${esc(failSub)}</p>
       </article>
     </section>
   `;
@@ -173,13 +334,12 @@ export function renderDashboardStats(pages, lang) {
 export function buildFlowModel(pages, repostSources, lang) {
   const t = (k, v) => translate(lang, k, v);
 
-  // Left side: Always Drive + up to 3 external platforms (prioritizing active user channels)
   const leftNodes = [
     {
       key: 'drive',
       label: 'Google Drive',
       sub: t('ccPrimarySource'),
-      color: 'var(--bl)',
+      tone: 'bl',
       icon: icons.drive(),
       prime: true,
     },
@@ -192,17 +352,17 @@ export function buildFlowModel(pages, repostSources, lang) {
     seenKeys.add(pm.key);
     leftNodes.push({
       key: pm.key,
-      label: src.name ? src.name.slice(0, 18) : pm.label,
+      label: src.name ? src.name.slice(0, 22) : pm.label,
       sub: pm.label,
-      color: pm.color,
+      tone: pm.tone,
       icon: pm.icon,
       prime: false,
     });
   }
   const fallbackPlatforms = [
-    { key: 'yt', label: 'YouTube', sub: t('ccYtSub'), color: '#ef6b73', icon: icons.youtube() },
-    { key: 'tt', label: 'TikTok', sub: t('ccTtSub'), color: 'var(--bl)', icon: icons.tiktok() },
-    { key: 'ig', label: 'Instagram', sub: t('ccIgSub'), color: 'var(--am)', icon: icons.instagram() },
+    { key: 'yt', label: 'YouTube', sub: t('ccYtSub'), tone: 'yt', icon: icons.youtube() },
+    { key: 'tt', label: 'TikTok', sub: t('ccTtSub'), tone: 'bl', icon: icons.tiktok() },
+    { key: 'ig', label: 'Instagram', sub: t('ccIgSub'), tone: 'am', icon: icons.instagram() },
   ];
   for (const fp of fallbackPlatforms) {
     if (leftNodes.length >= 4) break;
@@ -212,26 +372,23 @@ export function buildFlowModel(pages, repostSources, lang) {
     }
   }
 
-  // Right side: Up to 4 real Facebook Pages (prioritize active/next-due pages)
   const sortedPages = [...(pages || [])].sort((a, b) => {
     const ar = a.status === 'active' ? 0 : a.status === 'needs_attention' ? 1 : 2;
     const br = b.status === 'active' ? 0 : b.status === 'needs_attention' ? 1 : 2;
     if (ar !== br) return ar - br;
-    const na = a.next_planned?.planned_utc ? Date.parse(a.next_planned.planned_utc) : Number.MAX_SAFE_INTEGER;
-    const nb = b.next_planned?.planned_utc ? Date.parse(b.next_planned.planned_utc) : Number.MAX_SAFE_INTEGER;
-    return na - nb;
+    const ma = getCombinedPageTodayMetrics(a, repostSources);
+    const mb = getCombinedPageTodayMetrics(b, repostSources);
+    return (ma.nextMs ?? Number.MAX_SAFE_INTEGER) - (mb.nextMs ?? Number.MAX_SAFE_INTEGER);
   });
 
   const visiblePages = sortedPages.slice(0, 4).map((p, idx) => {
-    const todaySlots = p.today_slots || [];
-    const postedCnt = todaySlots.filter((s) => s.status === 'posted').length;
-    const totalCnt = todaySlots.length;
+    const metrics = getCombinedPageTodayMetrics(p, repostSources);
     return {
       key: `p${idx}`,
       pageId: p.id,
       name: p.name,
       pictureUrl: p.picture_url || '',
-      sub: `${postedCnt}/${totalCnt || p.daily_cap || 0}`,
+      sub: `${metrics.posted}/${metrics.total || p.daily_cap || 0}`,
       status: p.status,
     };
   });
@@ -294,7 +451,7 @@ export function renderAutomationFlowPanel(pages, repostSources, globalPause, lan
             .map(
               (n) => `
             <div class="fn ${n.prime ? 'prime' : ''}" data-src="${esc(n.key)}">
-              <span class="fn-ic" style="--c:${n.color}">${n.icon}</span>
+              <span class="fn-ic tone-${esc(n.tone)}">${n.icon}</span>
               <span class="fn-tx">
                 <b>${esc(n.label)}</b>
                 <small>${esc(n.sub)}</small>
@@ -309,6 +466,8 @@ export function renderAutomationFlowPanel(pages, repostSources, globalPause, lan
           ${leftGlows}
         </svg>
 
+        <div class="flow-vert-wire" id="vWireIn" aria-hidden="true"><i></i></div>
+
         <div class="eng" id="eng">
           <span class="eng-r"></span>
           <span class="eng-r two"></span>
@@ -321,6 +480,8 @@ export function renderAutomationFlowPanel(pages, repostSources, globalPause, lan
           </div>
         </div>
 
+        <div class="flow-vert-wire outg" id="vWireOut" aria-hidden="true"><i></i></div>
+
         <svg class="wire" viewBox="0 0 120 310" preserveAspectRatio="none" aria-hidden="true">
           ${rightTracks}
           ${rightGlows}
@@ -330,7 +491,7 @@ export function renderAutomationFlowPanel(pages, repostSources, globalPause, lan
           ${rightNodes
             .map(
               (p) => `
-            <div class="fn fp" data-fp="${esc(p.key)}" ${p.pageId ? `data-action="open-drawer" data-id="${p.pageId}" data-drawer-tab="schedule" style="cursor:pointer"` : ''}>
+            <div class="fn fp ${p.pageId ? 'is-clickable' : ''}" data-fp="${esc(p.key)}" ${p.pageId ? `role="button" tabindex="0" data-action="open-drawer" data-id="${p.pageId}" data-drawer-tab="schedule"` : ''}>
               <span class="fn-av">
                 <span>${esc(getInitials(p.name))}</span>
                 ${p.pictureUrl ? `<img src="${esc(p.pictureUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
@@ -357,90 +518,32 @@ export function renderAutomationFlowPanel(pages, repostSources, globalPause, lan
         <div class="pbar"><i id="fBar"></i></div>
         <span class="pct ltr tabular" id="fPct">0%</span>
       </div>
-      <div class="flow-note">
-        ${icons.shield()}
-        <span>${esc(t('ccFlowNote'))}</span>
-      </div>
     </section>
   `;
 }
 
-export function renderDashboardPagesList(pagesSlice, totalFiltered, pageNum, pageSize, lang, busyMap, isAdmin = false) {
-  const t = (k) => translate(lang, k);
-
-  return `
-    <section>
-      <div class="lst">
-        ${pagesSlice
-          .map((p) => {
-            const isPaused = p.status === 'paused';
-            const hasFolders = Boolean(p.captions_folder_id && p.media_folder_id);
-            const todaySlots = p.today_slots || [];
-            const postedCnt = todaySlots.filter((s) => s.status === 'posted').length;
-            const totalCnt = todaySlots.length;
-            const pct = totalCnt > 0 ? Math.min(100, Math.round((postedCnt / totalCnt) * 100)) : 0;
-            const dotColor = p.status === 'needs_attention' ? 'var(--rd)' : p.status === 'paused' ? 'var(--am)' : 'var(--gr)';
-            const nextText = p.next_planned
-              ? formatTime12h(p.next_planned.planned_local)
-              : t('noNextPlanned');
-            const folderLabel = hasFolders
-              ? `${p.media_folder_name || 'Media'}`
-              : t('folderNotSet');
-            const postBusy = busyMap.has(`post:${p.id}`);
-            const pauseBusy = busyMap.has(`pause:${p.id}`);
-
-            return `
-              <div class="lr" style="--c:${dotColor}" data-page-id="${p.id}">
-                <i class="lr-mark"></i>
-                <div class="lr-main">
-                  ${renderAvatar(p.name, p.picture_url, 34, dotColor)}
-                  <div class="lr-id">
-                    <b>${esc(p.name)}</b>
-                    <span>${esc(p.account_name)} · <span class="ltr">${esc(p.timezone)}</span>${isAdmin && p.upload_relay_url ? ` · ${esc(p.upload_server_name || 'Relay')}` : ''}</span>
-                  </div>
-                </div>
-                <span class="lr-badge">${renderStatusBadge(p.status, t(`status_${p.status}`))}</span>
-                <div class="lr-cell lr-src">
-                  <span class="sq" style="--c:${hasFolders ? 'var(--bl)' : 'var(--am)'}">${icons.drive()}</span>
-                  <div class="min-w-0">
-                    <b>${esc(folderLabel)}</b>
-                    <span>${esc(p.last_error || formatTime12h(p.local_time))}</span>
-                  </div>
-                </div>
-                <div class="lr-cell lr-stat">
-                  <b class="ltr tabular">${postedCnt} / ${totalCnt}</b>
-                  <span>${esc(t('statPostsToday'))}</span>
-                </div>
-                <div class="lr-cell lr-sch">
-                  <b class="ltr tabular">${esc(nextText)}</b>
-                  <div class="pbar inline"><i style="width:${pct}%;background:${dotColor}"></i></div>
-                </div>
-                <div class="lr-acts">
-                  <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule" title="${esc(t('detailsBtn'))}">
-                    ${icons.sliders()}
-                  </button>
-                  <button type="button" class="btn sm" data-action="toggle-pause" data-id="${p.id}" data-paused="${isPaused ? '1' : '0'}" title="${esc(isPaused ? t('resumePage') : t('pausePage'))}" ${pauseBusy ? 'disabled' : ''}>
-                    ${pauseBusy ? icons.spinner() : isPaused ? icons.play() : icons.pause()}
-                  </button>
-                  <button type="button" class="btn sm acc" data-action="confirm-post-now" data-id="${p.id}" data-name="${esc(p.name)}" title="${esc(t('postNow'))}" ${postBusy ? 'disabled' : ''}>
-                    ${postBusy ? icons.spinner() : icons.send()}
-                  </button>
-                </div>
-              </div>`;
-          })
-          .join('')}
-      </div>
-      ${renderPaginationBar(totalFiltered, pageNum, pageSize, 'dash', lang)}
-    </section>
-  `;
-}
-
-export function renderPagesDirectory(allPages, filteredPages, pagesSlice, curPage, pageSize, statusFilter, searchTerm, accounts, lang, isAdmin = false) {
+/* ==========================================================================
+   Pages Directory — Clean SaaS Cards (Full Page Names, Source Chips, Combined Today Counts)
+   ========================================================================== */
+export function renderPagesDirectory(
+  allPages,
+  filteredPages,
+  pagesSlice,
+  curPage,
+  pageSize,
+  statusFilter,
+  searchTerm,
+  accounts,
+  repostSources,
+  lang,
+  busyMap,
+  isAdmin = false
+) {
   const t = (k, v) => translate(lang, k, v);
   const totalCount = allPages.length;
   const activeCount = allPages.filter((p) => p.status === 'active').length;
   const pausedCount = allPages.filter((p) => p.status === 'paused').length;
-  const attCount = allPages.filter((p) => p.status === 'needs_attention' || p.account_status === 'needs_attention').length;
+  const attCount = allPages.filter((p) => getCombinedPageTodayMetrics(p, repostSources).attention).length;
 
   return `
     <div class="stack view-enter">
@@ -451,27 +554,27 @@ export function renderPagesDirectory(allPages, filteredPages, pagesSlice, curPag
         </div>
         <div class="vh-r">
           ${isAdmin ? `<button type="button" class="btn" id="pagesGoServersBtn">${icons.server()}<span>${esc(t('navServers'))}</span></button>` : ''}
-          <button type="button" class="btn acc" id="pagesGoAccountsBtn">${icons.facebook()}<span>${esc(t('addPageAction'))}</span></button>
+          ${totalCount > 0 ? `<button type="button" class="btn acc" id="pagesGoAccountsBtn">${icons.plus()}<span>${esc(t('addPageAction'))}</span></button>` : ''}
         </div>
       </div>
 
       <div class="sum-grid">
-        <div class="sum-c" style="--c:var(--bl)">
-          <span>${esc(t('ccConnectedPagesStat'))}</span>
+        <div class="sum-c tone-bl">
+          <span>${esc(t('statConnectedPages'))}</span>
           <strong class="ltr tabular">${totalCount}</strong>
           <small>${esc(t('ccAcrossAccounts', { n: (accounts || []).length }))}</small>
         </div>
-        <div class="sum-c" style="--c:var(--gr)">
+        <div class="sum-c tone-gr">
           <span>${esc(t('ccTabActive'))}</span>
           <strong class="ltr tabular">${activeCount}</strong>
           <small>${esc(t('ccAutomationEnabled'))}</small>
         </div>
-        <div class="sum-c" style="--c:var(--am)">
+        <div class="sum-c tone-am">
           <span>${esc(t('ccTabPaused'))}</span>
           <strong class="ltr tabular">${pausedCount}</strong>
           <small>${esc(t('ccPublishingStopped'))}</small>
         </div>
-        <div class="sum-c" style="--c:var(--rd)">
+        <div class="sum-c tone-rd">
           <span>${esc(t('statAttention'))}</span>
           <strong class="ltr tabular">${attCount}</strong>
           <small>${esc(attCount > 0 ? t('heroSystemAttention', { n: attCount }) : t('ccZeroErrors'))}</small>
@@ -496,8 +599,8 @@ export function renderPagesDirectory(allPages, filteredPages, pagesSlice, curPag
           ? `<div class="panel empty-state">
               ${illustrations.noPages()}
               <h3>${esc(t('noPagesYet'))}</h3>
-              <p class="muted">${esc(t('noPagesHint'))}</p>
-              <button type="button" class="btn acc" id="emptyGoAccountsBtn">${esc(t('goToAccountsCta'))}</button>
+              <p class="muted mw-440">${esc(t('noPagesHint'))}</p>
+              <button type="button" class="btn acc" id="emptyGoAccountsBtn">${icons.plus()}<span>${esc(t('addFirstPageCta'))}</span></button>
             </div>`
           : filteredPages.length === 0
             ? `<div class="panel empty-state">
@@ -505,57 +608,95 @@ export function renderPagesDirectory(allPages, filteredPages, pagesSlice, curPag
                 <p class="muted">${esc(t('noFilterMatches'))}</p>
               </div>`
             : `<section>
-                <div class="lst" id="pgList">
+                <div class="page-cards-grid" id="pgList">
                   ${pagesSlice
                     .map((p) => {
-                      const hasFolders = Boolean(p.captions_folder_id && p.media_folder_id);
-                      const todaySlots = p.today_slots || [];
-                      const postedCnt = todaySlots.filter((s) => s.status === 'posted').length;
-                      const totalCnt = todaySlots.length;
-                      const pct = totalCnt > 0 ? Math.min(100, Math.round((postedCnt / totalCnt) * 100)) : 0;
-                      const dotColor = p.status === 'needs_attention' ? 'var(--rd)' : p.status === 'paused' ? 'var(--am)' : 'var(--gr)';
-                      const folderLabel = hasFolders
-                        ? `${p.captions_folder_name || 'Captions'} / ${p.media_folder_name || 'Media'}`
-                        : t('folderNotSet');
+                      const srcInfo = getPageSourceInfo(p, repostSources, lang);
+                      const metrics = getCombinedPageTodayMetrics(p, repostSources);
+                      const dotTone = metrics.attention ? 'rd' : p.status === 'paused' ? 'am' : 'gr';
+                      const isPaused = p.status === 'paused';
+                      const pauseBusy = busyMap.has(`pause:${p.id}`);
+                      const postActionAttr = srcInfo.mode === 'repost' && srcInfo.primaryRepost
+                        ? `data-action="confirm-repost-now" data-id="${srcInfo.primaryRepost.id}" data-name="${esc(srcInfo.primaryRepost.name || p.name)}"`
+                        : `data-action="confirm-post-now" data-id="${p.id}" data-name="${esc(p.name)}"`;
+                      const postBusy = srcInfo.mode === 'repost' && srcInfo.primaryRepost
+                        ? busyMap.has(`repost-post:${srcInfo.primaryRepost.id}`)
+                        : busyMap.has(`post:${p.id}`);
+                      const nextLabel = metrics.nextLocal
+                        ? formatTime12h(metrics.nextLocal)
+                        : metrics.hasInstant
+                          ? t('instantOnBadge')
+                          : t('noNextPlanned');
+                      const activeError = p.last_error || srcInfo.primaryRepost?.last_error || '';
 
                       return `
-                        <div class="lr" style="--c:${dotColor}" data-page-id="${p.id}">
-                          <i class="lr-mark"></i>
-                          <div class="lr-main">
-                            ${renderAvatar(p.name, p.picture_url, 34, dotColor)}
-                            <div class="lr-id">
-                              <b>${esc(p.name)}</b>
-                              <span>${esc(p.account_name)} · <span class="ltr">${esc(p.timezone)}</span></span>
+                        <article class="panel page-card tone-${dotTone}" data-page-id="${p.id}">
+                          <div class="page-card-head">
+                            ${renderAvatar(p.name, p.picture_url, 'lg', dotTone)}
+                            <div class="page-card-id">
+                              <h3 class="page-card-name">${esc(p.name)}</h3>
+                              <div class="page-card-meta">
+                                <span>${esc(p.account_name)}</span>
+                                <span class="ltr">${esc(p.timezone)}</span>
+                                ${isAdmin && p.upload_server_name ? `<span>${esc(p.upload_server_name)}</span>` : ''}
+                              </div>
+                            </div>
+                            <div class="page-card-status">
+                              ${renderStatusBadge(metrics.attention ? 'needs_attention' : p.status, t(`status_${metrics.attention ? 'needs_attention' : p.status}`))}
+                              <button
+                                type="button"
+                                class="sw ${isPaused ? '' : 'on'}"
+                                data-action="toggle-pause"
+                                data-id="${p.id}"
+                                data-paused="${isPaused ? '1' : '0'}"
+                                aria-label="${esc(isPaused ? t('resumePage') : t('pausePage'))}"
+                                ${pauseBusy ? 'disabled' : ''}
+                              ></button>
                             </div>
                           </div>
-                          <span class="lr-badge">${renderStatusBadge(p.status, t(`status_${p.status}`))}</span>
-                          <div class="lr-cell lr-src">
-                            <span class="sq" style="--c:${hasFolders ? 'var(--bl)' : 'var(--am)'}">${icons.folder()}</span>
-                            <div class="min-w-0">
-                              <b>${esc(folderLabel)}</b>
-                              <span class="ltr tabular">${(p.slots || []).length}× · ±${Number(p.jitter_minutes || 0)}m</span>
+
+                          <button type="button" class="source-chip tone-${esc(srcInfo.tone)}" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="source">
+                            <span class="source-chip-ic">${srcInfo.icon}</span>
+                            <span class="source-chip-copy">
+                              <strong>${esc(srcInfo.chipText)}</strong>
+                              <small>${esc(srcInfo.chipDetail)}</small>
+                            </span>
+                            ${icons.chevronEnd()}
+                          </button>
+
+                          <div class="page-card-metrics">
+                            <div class="page-metric">
+                              <span class="muted small-text">${esc(t('statPostsToday'))}</span>
+                              <strong class="ltr tabular">${metrics.posted} / ${metrics.total}</strong>
+                            </div>
+                            <div class="page-metric end">
+                              <span class="muted small-text">${esc(t('nextPlanned'))}</span>
+                              <strong class="ltr tabular">${esc(nextLabel)}</strong>
                             </div>
                           </div>
-                          <div class="lr-cell lr-stat">
-                            <b class="ltr tabular">${postedCnt} / ${totalCnt}</b>
-                            <span>${esc(t('statPostsToday'))}</span>
-                          </div>
-                          <div class="lr-cell lr-sch">
-                            <b class="ltr tabular">${p.next_planned ? esc(formatTime12h(p.next_planned.planned_local)) : esc(t('noNextPlanned'))}</b>
-                            <div class="pbar inline"><i style="width:${pct}%;background:${dotColor}"></i></div>
-                          </div>
-                          <div class="lr-acts">
-                            <button type="button" class="btn sm acc" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule">
+                          <div class="pbar full"><i data-bar-w="${metrics.pct}" data-bar-tone="${dotTone}"></i></div>
+
+                          ${activeError ? `<div class="field-error">${esc(activeError)}</div>` : ''}
+
+                          <div class="page-card-actions">
+                            <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule">
                               ${icons.sliders()}<span>${esc(t('drawerTabSchedule'))}</span>
                             </button>
-                            <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="drive" title="${esc(t('driveFoldersShort'))}">
-                              ${icons.folder()}
+                            <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="source">
+                              ${icons.folder()}<span>${esc(t('configureSourceBtn'))}</span>
                             </button>
-                            <button type="button" class="btn sm danger" data-action="confirm-delete-page" data-id="${p.id}" data-name="${esc(p.name)}" aria-label="${esc(t('deleteBtn'))}">
+                            ${
+                              srcInfo.mode !== 'none'
+                                ? `<button type="button" class="btn sm" ${postActionAttr} ${postBusy ? 'disabled' : ''}>
+                                     ${postBusy ? icons.spinner() : icons.send()}<span>${esc(t('postNow'))}</span>
+                                   </button>`
+                                : ''
+                            }
+                            <button type="button" class="btn sm danger ml" data-action="confirm-delete-page" data-id="${p.id}" data-name="${esc(p.name)}" aria-label="${esc(t('deleteBtn'))}">
                               ${icons.trash()}
                             </button>
                           </div>
-                        </div>`;
+                        </article>`;
                     })
                     .join('')}
                 </div>
@@ -577,8 +718,8 @@ function renderScheduleVisualBar(slots, jitterMinutes, lang) {
       const startPct = Math.max(0, pct - jPct);
       const widthPct = Math.min(100 - startPct, pct + jPct - startPct);
       return `
-        ${jitter > 0 ? `<span class="sched-jitter" style="left:${startPct.toFixed(1)}%;width:${widthPct.toFixed(1)}%"></span>` : ''}
-        <span class="sched-pin" style="left:${pct.toFixed(1)}%" title="${esc(formatTime12h(s))}"></span>
+        ${jitter > 0 ? `<span class="sched-jitter" data-left="${startPct.toFixed(1)}" data-width="${widthPct.toFixed(1)}"></span>` : ''}
+        <span class="sched-pin" data-left="${pct.toFixed(1)}" title="${esc(formatTime12h(s))}"></span>
       `;
     })
     .join('');
@@ -605,7 +746,7 @@ function renderStepper(id, label, value, min, max) {
   `;
 }
 
-export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers, lang, busyMap, isAdmin = false) {
+export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers, repostSources, lang, busyMap, isAdmin = false) {
   if (!drawer) return '';
   const t = (k, v) => translate(lang, k, v);
 
@@ -619,7 +760,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
           </div>
           <div class="drawer-body stack">
             <div class="skeleton-line w-80"></div>
-            <div class="skeleton-line w-100" style="height:120px"></div>
+            <div class="skeleton-line w-100 h-skel-xl"></div>
           </div>
         </aside>
       </div>
@@ -627,6 +768,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
   }
 
   const p = drawer.page;
+  const activeTab = drawer.tab === 'drive' ? 'source' : drawer.tab;
   const folders = driveFolders || [];
   const capObj = folders.find((f) => f.id === p.captions_folder_id);
   const medObj = folders.find((f) => f.id === p.media_folder_id);
@@ -634,10 +776,12 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
   const isCustomTz = !COMMON_TIMEZONES.includes(p.timezone);
   const saving = busyMap.has(`save:${p.id}`);
   const syncing = busyMap.has(`sync:${p.id}`);
+  const linkedReposts = getPageRepostSources(p, repostSources);
+  const srcInfo = getPageSourceInfo(p, repostSources, lang);
 
   let tabContent = '';
 
-  if (drawer.tab === 'schedule') {
+  if (activeTab === 'schedule') {
     const effectiveCap = drawer.customCap ? p.daily_cap : Math.max(1, drawer.slots.length || 1);
     const summaryText = buildScheduleSummary(
       {
@@ -688,7 +832,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
               <option value="__custom__" data-icon="globe" ${isCustomTz ? 'selected' : ''}>${esc(t('customTzOption'))}</option>
             </select>
           </div>
-          <div class="field-wrap" id="customTzWrap" style="${isCustomTz ? '' : 'display:none'}">
+          <div class="field-wrap ${isCustomTz ? '' : 'is-hidden'}" id="customTzWrap">
             <label for="editTzCustom">IANA Timezone</label>
             <input id="editTzCustom" class="input ltr" value="${esc(p.timezone)}" placeholder="Asia/Kabul" />
           </div>
@@ -724,10 +868,10 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
               <button type="button" class="seg-btn ${period === 'AM' ? 'active' : ''}" data-action="set-slot-period" data-val="AM">AM</button>
               <button type="button" class="seg-btn ${period === 'PM' ? 'active' : ''}" data-action="set-slot-period" data-val="PM">PM</button>
             </div>
-            <button type="button" id="addSlotBtn" class="btn sm acc">${icons.plus()}<span>${esc(t('addSlotBtn'))}</span></button>
+            <button type="button" id="addSlotBtn" class="btn sm">${icons.plus()}<span>${esc(t('addSlotBtn'))}</span></button>
           </div>
 
-          <div class="row-start small-text muted" style="margin-top:4px">
+          <div class="row-start small-text muted mt-xs">
             <span>${esc(t('scheduleQuickAdd'))}:</span>
             ${['07:00', '09:00', '12:00', '17:00', '20:00', '21:00']
               .filter((q) => !drawer.slots.includes(q))
@@ -771,7 +915,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
               ${renderStepper('editMinGap', t('minGapLabel'), p.min_gap_minutes, 0, 720)}
             </div>
             <div class="divider"></div>
-            <label class="row-start" style="cursor:pointer">
+            <label class="row-start cursor-pointer">
               <input id="editRampEnabled" type="checkbox" ${p.ramp_up_enabled ? 'checked' : ''} />
               <strong>${esc(t('rampUpLabel'))}</strong>
             </label>
@@ -786,7 +930,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
           isAdmin
             ? `<div class="server-select-box stack-sm">
           <div class="row">
-            <label for="editUploadServerSelect" class="row-start" style="font-size:12px;font-weight:700">
+            <label for="editUploadServerSelect" class="row-start label-bold">
               ${icons.server()}
               <span>${esc(t('relaySectionTitle'))}</span>
             </label>
@@ -794,7 +938,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
               ${icons.plus()}<span>${esc(t('relayManageServersBtn'))}</span>
             </button>
           </div>
-          <p class="muted small-text" style="margin:0">${esc(t('relaySectionDesc'))}</p>
+          <p class="muted small-text">${esc(t('relaySectionDesc'))}</p>
           ${(() => {
             const servers = Array.isArray(uploadServers) ? uploadServers : [];
             const mode = drawer.relayMode ?? (p.upload_server_id ? `server:${p.upload_server_id}` : p.upload_relay_url ? 'custom' : '');
@@ -818,7 +962,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
               ${
                 selectedServer
                   ? `<div class="row-start">
-                       <div class="code-box ltr" style="flex:1">${esc(selectedServer.relay_url)}</div>
+                       <div class="code-box ltr flex-1">${esc(selectedServer.relay_url)}</div>
                        <button type="button" id="testRelayBtn" class="btn sm" ${busyMap.has(`test-relay:${p.id}`) ? 'disabled' : ''}>
                          ${busyMap.has(`test-relay:${p.id}`) ? icons.spinner() : icons.zap()}
                          <span>${esc(t('relayTestBtn'))}</span>
@@ -837,7 +981,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
                          </div>
                          ${
                            p.has_upload_relay_secret
-                             ? `<label class="row-start small-text" style="cursor:pointer">
+                             ? `<label class="row-start small-text cursor-pointer">
                                   <input id="clearRelaySecretCb" type="checkbox" ${drawer.clearRelaySecret ? 'checked' : ''} />
                                   <span>${esc(t('relayClearSecretBtn'))}</span>
                                 </label>`
@@ -878,70 +1022,143 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
         </div>
       </form>
     `;
-  } else if (drawer.tab === 'drive') {
+  } else if (activeTab === 'source') {
     const driveMode = driveInfo?.mode || 'none';
+    const defaultSourceMode = srcInfo.mode === 'none' ? 'drive' : srcInfo.mode;
+    const sourceMode = drawer.sourceMode || defaultSourceMode;
+    const showDriveSection = sourceMode === 'drive' || sourceMode === 'both';
+    const showRepostSection = sourceMode === 'repost' || sourceMode === 'both';
+
     tabContent = `
       <div class="stack">
-        ${
-          driveMode === 'service_account'
-            ? `<div class="stack-sm">
-                <strong>${esc(t('driveStep1Title'))}</strong>
-                <p class="muted small-text">${esc(t('driveStep1Hint'))}</p>
-                <div class="row-start">
-                  <div class="code-box ltr" style="flex:1">${esc(driveInfo.serviceAccountEmail)}</div>
-                  <button type="button" class="btn sm" id="copySaEmailBtn">${icons.copy()}<span>${esc(t('copyEmailBtn'))}</span></button>
-                </div>
-              </div><div class="divider"></div>`
-            : driveMode === 'none'
-              ? `<div class="inline-alert inline-alert-warn">
-                  ${icons.alertTriangle()}
-                  <div class="row" style="flex:1">
-                    <span>${esc(driveInfo?.error || t('googleNotConnected'))}</span>
-                    ${driveInfo?.googleOAuthAvailable ? `<a href="/auth/google/start" data-google-oauth="1" class="btn sm acc">${icons.google()}<span>${esc(t('signInGoogleBtn'))}</span></a>` : ''}
-                  </div>
-                </div>`
-              : ''
-        }
-
-        <div class="stack">
-          <div class="row">
-            <strong>${esc(t('driveStep2Title'))}</strong>
-            <button type="button" class="btn sm" id="loadFoldersBtn" ${drawer.driveFoldersLoading || !driveInfo?.configured ? 'disabled' : ''}>
-              ${drawer.driveFoldersLoading ? icons.spinner() : icons.refresh()}
-              <span>${esc(t('loadFoldersBtn'))}</span>
+        <div class="stack-sm">
+          <strong>${esc(t('chooseSourceTitle'))}</strong>
+          <p class="muted small-text">${esc(t('chooseSourceDesc'))}</p>
+          <div class="seg-group" role="tablist" aria-label="${esc(t('chooseSourceTitle'))}">
+            <button type="button" role="tab" aria-selected="${sourceMode === 'drive'}" class="seg-btn ${sourceMode === 'drive' ? 'active' : ''}" data-action="set-drawer-source-mode" data-val="drive">
+              ${icons.drive()}<span>${esc(t('sourceModeDrive'))}</span>
             </button>
-          </div>
-          ${drawer.driveError ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(drawer.driveError)}</span></div>` : ''}
-          ${hasViewOnly ? `<div class="inline-alert inline-alert-warn">${icons.alertTriangle()}<span>${esc(t('viewOnlyWarning'))}</span></div>` : ''}
-
-          <div class="field-wrap">
-            <label for="editCaptionsFolder">${esc(t('captionsFolderLabel'))}</label>
-            <select id="editCaptionsFolder" class="select" data-search="1" data-icon="folder">
-              <option value="">${esc(t('selectFolderOption'))}</option>
-              ${p.captions_folder_id && !capObj ? `<option value="${esc(p.captions_folder_id)}" data-icon="folder" selected>${esc(p.captions_folder_name || p.captions_folder_id)}</option>` : ''}
-              ${folders.map((f) => `<option value="${esc(f.id)}" data-name="${esc(f.name)}" data-icon="folder" data-tone="${f.canEdit ? 'emerald' : 'amber'}" ${p.captions_folder_id === f.id ? 'selected' : ''}>${esc(f.name)}${f.canEdit ? '' : ' (View-only)'}</option>`).join('')}
-            </select>
-          </div>
-
-          <div class="field-wrap">
-            <label for="editMediaFolder">${esc(t('mediaFolderLabel'))}</label>
-            <select id="editMediaFolder" class="select" data-search="1" data-icon="folder">
-              <option value="">${esc(t('selectFolderOption'))}</option>
-              ${p.media_folder_id && !medObj ? `<option value="${esc(p.media_folder_id)}" data-icon="folder" selected>${esc(p.media_folder_name || p.media_folder_id)}</option>` : ''}
-              ${folders.map((f) => `<option value="${esc(f.id)}" data-name="${esc(f.name)}" data-icon="folder" data-tone="${f.canEdit ? 'emerald' : 'amber'}" ${p.media_folder_id === f.id ? 'selected' : ''}>${esc(f.name)}${f.canEdit ? '' : ' (View-only)'}</option>`).join('')}
-            </select>
-          </div>
-
-          <div>
-            <button type="button" id="saveDriveFoldersBtn" class="btn acc" ${saving ? 'disabled' : ''}>
-              ${saving ? icons.spinner() : icons.check()}
-              <span>${esc(t('saveBtn'))}</span>
+            <button type="button" role="tab" aria-selected="${sourceMode === 'repost'}" class="seg-btn ${sourceMode === 'repost' ? 'active' : ''}" data-action="set-drawer-source-mode" data-val="repost">
+              ${icons.repeat()}<span>${esc(t('sourceModeRepost'))}</span>
+            </button>
+            <button type="button" role="tab" aria-selected="${sourceMode === 'both'}" class="seg-btn ${sourceMode === 'both' ? 'active' : ''}" data-action="set-drawer-source-mode" data-val="both">
+              ${icons.sparkles()}<span>${esc(t('sourceModeBoth'))}</span>
             </button>
           </div>
         </div>
+
+        ${
+          showDriveSection
+            ? `<div class="server-select-box stack">
+                ${
+                  driveMode === 'service_account'
+                    ? `<div class="stack-sm">
+                        <strong>${esc(t('driveStep1Title'))}</strong>
+                        <p class="muted small-text">${esc(t('driveStep1Hint'))}</p>
+                        <div class="row-start">
+                          <div class="code-box ltr flex-1">${esc(driveInfo.serviceAccountEmail)}</div>
+                          <button type="button" class="btn sm" id="copySaEmailBtn">${icons.copy()}<span>${esc(t('copyEmailBtn'))}</span></button>
+                        </div>
+                      </div><div class="divider"></div>`
+                    : driveMode === 'none'
+                      ? `<div class="inline-alert inline-alert-warn">
+                          ${icons.alertTriangle()}
+                          <div class="row flex-1">
+                            <span>${esc(driveInfo?.error || t('googleNotConnected'))}</span>
+                            ${driveInfo?.googleOAuthAvailable ? `<a href="/auth/google/start" data-google-oauth="1" class="btn sm">${icons.google()}<span>${esc(t('signInGoogleBtn'))}</span></a>` : ''}
+                          </div>
+                        </div>`
+                      : ''
+                }
+
+                <div class="row">
+                  <strong>${esc(t('driveStep2Title'))}</strong>
+                  <button type="button" class="btn sm" id="loadFoldersBtn" ${drawer.driveFoldersLoading || !driveInfo?.configured ? 'disabled' : ''}>
+                    ${drawer.driveFoldersLoading ? icons.spinner() : icons.refresh()}
+                    <span>${esc(t('loadFoldersBtn'))}</span>
+                  </button>
+                </div>
+                ${drawer.driveError ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(drawer.driveError)}</span></div>` : ''}
+                ${hasViewOnly ? `<div class="inline-alert inline-alert-warn">${icons.alertTriangle()}<span>${esc(t('viewOnlyWarning'))}</span></div>` : ''}
+
+                <div class="field-wrap">
+                  <label for="editCaptionsFolder">${esc(t('captionsFolderLabel'))}</label>
+                  <select id="editCaptionsFolder" class="select" data-search="1" data-icon="folder">
+                    <option value="">${esc(t('selectFolderOption'))}</option>
+                    ${p.captions_folder_id && !capObj ? `<option value="${esc(p.captions_folder_id)}" data-icon="folder" selected>${esc(p.captions_folder_name || p.captions_folder_id)}</option>` : ''}
+                    ${folders.map((f) => `<option value="${esc(f.id)}" data-name="${esc(f.name)}" data-icon="folder" data-tone="${f.canEdit ? 'emerald' : 'amber'}" ${p.captions_folder_id === f.id ? 'selected' : ''}>${esc(f.name)}${f.canEdit ? '' : ' (View-only)'}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div class="field-wrap">
+                  <label for="editMediaFolder">${esc(t('mediaFolderLabel'))}</label>
+                  <select id="editMediaFolder" class="select" data-search="1" data-icon="folder">
+                    <option value="">${esc(t('selectFolderOption'))}</option>
+                    ${p.media_folder_id && !medObj ? `<option value="${esc(p.media_folder_id)}" data-icon="folder" selected>${esc(p.media_folder_name || p.media_folder_id)}</option>` : ''}
+                    ${folders.map((f) => `<option value="${esc(f.id)}" data-name="${esc(f.name)}" data-icon="folder" data-tone="${f.canEdit ? 'emerald' : 'amber'}" ${p.media_folder_id === f.id ? 'selected' : ''}>${esc(f.name)}${f.canEdit ? '' : ' (View-only)'}</option>`).join('')}
+                  </select>
+                </div>
+
+                <div>
+                  <button type="button" id="saveDriveFoldersBtn" class="btn acc" ${saving ? 'disabled' : ''}>
+                    ${saving ? icons.spinner() : icons.check()}
+                    <span>${esc(t('saveBtn'))}</span>
+                  </button>
+                </div>
+              </div>`
+            : ''
+        }
+
+        ${
+          showRepostSection
+            ? `<div class="server-select-box stack">
+                <div class="row">
+                  <strong>${esc(t('sourceLinkedRepostsTitle'))} (${linkedReposts.length})</strong>
+                  <button type="button" class="btn sm ${sourceMode === 'repost' ? 'acc' : ''}" data-action="open-repost-wizard-for-page" data-id="${p.id}">
+                    ${icons.plus()}<span>${esc(t('addRepostForPageBtn'))}</span>
+                  </button>
+                </div>
+                ${
+                  linkedReposts.length > 0 && !srcInfo.hasDrive
+                    ? `<div class="inline-alert inline-alert-success">${icons.checkCircle()}<span>${esc(t('sourceRepostOnlyReady'))}</span></div>`
+                    : ''
+                }
+                ${
+                  linkedReposts.length === 0
+                    ? `<div class="muted small-text">${esc(t('sourceNoRepostLinked'))}</div>`
+                    : `<div class="flat-list">
+                        ${linkedReposts
+                          .map((r) => {
+                            const pm = getPlatformMeta(r.platform);
+                            const isStopped = r.status !== 'active';
+                            return `
+                              <div class="flat-row">
+                                <div class="row-start min-w-0 flex-1">
+                                  <span class="sq tone-${esc(pm.tone)}">${pm.icon}</span>
+                                  <div class="min-w-0 flex-1">
+                                    <strong>${esc(formatChannelHandle(r))}</strong>
+                                    <div class="muted small-text ltr tabular">
+                                      ${esc(pm.label)} · ${Number(r.posted_items_count || 0)} ${esc(t('repostPostedLabel'))} · ${Number(r.queued_count || 0)} ${esc(t('repostQueuedLabel'))}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div class="row-start">
+                                  ${renderStatusBadge(r.status, t(`status_${r.status}`))}
+                                  <button type="button" class="btn sm" data-action="sync-repost-source" data-id="${r.id}">${icons.refresh()}</button>
+                                  <button type="button" class="btn sm" data-action="edit-repost-source" data-id="${r.id}">${icons.edit()}</button>
+                                  <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${r.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle"></button>
+                                </div>
+                              </div>`;
+                          })
+                          .join('')}
+                      </div>`
+                }
+              </div>`
+            : ''
+        }
       </div>
     `;
-  } else if (drawer.tab === 'preview') {
+  } else if (activeTab === 'preview') {
     const pv = drawer.preview;
     tabContent = `
       <div class="stack">
@@ -961,7 +1178,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
 
         ${
           drawer.previewLoading
-            ? `<div class="skeleton-line w-100" style="height:100px"></div>`
+            ? `<div class="skeleton-line w-100 h-skel-lg"></div>`
             : drawer.previewError
               ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(drawer.previewError)}</span></div>`
               : pv
@@ -970,13 +1187,13 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
                 ${pv.ready ? icons.checkCircle() : icons.alertTriangle()}
                 <strong>${esc(pv.ready ? t('previewReady') : t('previewNotReady'))}</strong>
               </div>
-              ${pv.warnings?.length ? `<div class="stack-sm"><strong>${esc(t('previewWarnings'))}</strong><ul class="muted small-text" style="padding-inline-start:18px">${pv.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+              ${pv.warnings?.length ? `<div class="stack-sm"><strong>${esc(t('previewWarnings'))}</strong><ul class="muted small-text warn-list">${pv.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
               ${
                 pv.pair
                   ? `<div class="stack-sm server-select-box">
                       <div><strong>${esc(t('previewFile'))}:</strong> <span class="ltr">${esc(pv.pair.fileName)}</span> · <span class="muted">${esc(pv.pair.mediaType)}, ${(pv.pair.sizeBytes / (1024 * 1024)).toFixed(2)} MB</span></div>
                       <div><strong>${esc(t('previewCaptionNum'))}:</strong> <span class="ltr">#${pv.pair.number}</span></div>
-                      <div class="code-box" style="white-space:pre-wrap;font-family:inherit">${esc(pv.pair.captionText)}</div>
+                      <div class="code-box pre-wrap">${esc(pv.pair.captionText)}</div>
                     </div>`
                   : ''
               }
@@ -1009,7 +1226,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
         }
       </div>
     `;
-  } else if (drawer.tab === 'history') {
+  } else if (activeTab === 'history') {
     const plans = drawer.recentPlans || [];
     const evs = drawer.recentEvents || [];
     tabContent = `
@@ -1058,7 +1275,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
                       ${renderStatusBadge(ev.level, t(`level_${ev.level}`))}
                       <span class="muted small-text" title="${esc(formatExactUtc(ev.created_at))}">${esc(formatRelativeTime(ev.created_at, lang))}</span>
                     </div>
-                    <div style="word-break:break-word">${esc(ev.message)}</div>
+                    <div class="wrap-anywhere">${esc(ev.message)}</div>
                   </div>`
                 )
                 .join('')}</div>`
@@ -1067,13 +1284,20 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
     `;
   }
 
+  const drawerTabs = [
+    { id: 'schedule', label: t('drawerTabSchedule') },
+    { id: 'source', label: t('drawerTabSource') },
+    { id: 'preview', label: t('drawerTabPreview') },
+    { id: 'history', label: t('drawerTabHistory') },
+  ];
+
   return `
     <div class="drawer-backdrop" data-action="close-drawer-backdrop">
       <aside class="drawer" role="dialog" aria-modal="true" aria-label="${esc(p.name)}">
         <div class="drawer-header">
-          <div class="row-start">
-            ${renderAvatar(p.name, p.picture_url, 38)}
-            <div>
+          <div class="row-start min-w-0 flex-1">
+            ${renderAvatar(p.name, p.picture_url, 'md')}
+            <div class="min-w-0 flex-1">
               <h2 class="drawer-title">${esc(p.name)}</h2>
               <div class="muted small-text">${esc(p.account_name)} · <span class="ltr">${esc(p.timezone)}</span></div>
             </div>
@@ -1081,18 +1305,18 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
           <button type="button" class="ico-btn" data-action="close-drawer" aria-label="${esc(t('closeBtn'))}">${icons.close()}</button>
         </div>
         <div class="drawer-tabs" role="tablist">
-          ${['schedule', 'drive', 'preview', 'history']
+          ${drawerTabs
             .map(
-              (tabId) => `
+              (tab) => `
               <button
                 type="button"
                 role="tab"
-                aria-selected="${drawer.tab === tabId ? 'true' : 'false'}"
-                class="drawer-tab ${drawer.tab === tabId ? 'active' : ''}"
+                aria-selected="${activeTab === tab.id ? 'true' : 'false'}"
+                class="drawer-tab ${activeTab === tab.id ? 'active' : ''}"
                 data-action="switch-drawer-tab"
-                data-tab="${tabId}"
+                data-tab="${tab.id}"
               >
-                ${esc(t(`drawerTab${tabId.charAt(0).toUpperCase() + tabId.slice(1)}`))}
+                ${esc(tab.label)}
               </button>`
             )
             .join('')}
@@ -1180,7 +1404,7 @@ export function renderPostsView(state, lang, busyMap) {
             ? `<div class="empty-state">
                 ${illustrations.noPages()}
                 <h3>${esc(t('postsEmptyTitle'))}</h3>
-                <p class="muted" style="max-width:440px">${esc(t('postsEmptyHint'))}</p>
+                <p class="muted mw-440">${esc(t('postsEmptyHint'))}</p>
               </div>`
             : `<div class="tbl-scroll">
                 <div class="tbl-h">
@@ -1197,11 +1421,11 @@ export function renderPostsView(state, lang, busyMap) {
                       st === 'retrying' ? `${t('slot_retrying')} (${post.attempts}/5)` : t(`slot_${post.status}`);
                     const rel = formatRelativeTime(post.finished_at || post.planned_utc, lang);
                     const time12 = formatTime12h(post.planned_local);
-                    const thumbColor = post.status === 'posted' ? 'var(--gr)' : post.status === 'failed' ? 'var(--rd)' : 'var(--ac2)';
+                    const thumbTone = post.status === 'posted' ? 'gr' : post.status === 'failed' ? 'rd' : 'ac';
                     return `
                       <div class="tbl-r">
                         <div class="f-cell">
-                          <div class="thumb" style="color:${thumbColor}">${icons.video()}</div>
+                          <div class="thumb tone-${thumbTone}">${icons.video()}</div>
                           <div class="min-w-0">
                             <b class="ltr">${esc(post.file_name || t('slotNoFileYet'))}${post.caption_number != null ? ` · #${post.caption_number}` : ''}</b>
                             <span>${esc(post.error || post.caption_preview || t('waitingDriveShort'))}</span>
@@ -1253,7 +1477,7 @@ export function renderAccountsView(state, lang, busyMap) {
             driveMode === 'oauth' && driveInfo?.googleOAuthAvailable
               ? `<a href="/auth/google/start" data-google-oauth="1" class="btn">${icons.google()}<span>${esc(t('switchGoogleBtn'))}</span></a>`
               : driveInfo?.googleOAuthAvailable
-                ? `<a href="/auth/google/start" data-google-oauth="1" class="btn acc">${icons.google()}<span>${esc(t('signInGoogleBtn'))}</span></a>`
+                ? `<a href="/auth/google/start" data-google-oauth="1" class="btn">${icons.google()}<span>${esc(t('signInGoogleBtn'))}</span></a>`
                 : ''
           }
         </div>
@@ -1266,12 +1490,12 @@ export function renderAccountsView(state, lang, busyMap) {
       <div class="drv-top">
         <div class="drv-acc">
           <div class="drv-logo">${icons.drive()}</div>
-          <div class="min-w-0" style="flex:1">
+          <div class="min-w-0 flex-1">
             <h3>${esc(driveMode === 'oauth' ? (driveInfo.googleEmail || 'Google Drive') : driveMode === 'service_account' ? 'Service Account' : t('googleDriveTitle'))}</h3>
             <p>${esc(t('googleDriveDesc'))}</p>
             ${
               driveMode === 'service_account' && driveInfo?.serviceAccountEmail
-                ? `<div class="code-box ltr" style="margin-top:8px">${esc(driveInfo.serviceAccountEmail)}</div>`
+                ? `<div class="code-box ltr mt-xs">${esc(driveInfo.serviceAccountEmail)}</div>`
                 : ''
             }
           </div>
@@ -1320,8 +1544,7 @@ export function renderAccountsView(state, lang, busyMap) {
             <input
               id="manualTokenInput"
               type="password"
-              class="input ltr"
-              style="flex:1;min-width:200px"
+              class="input ltr flex-1 min-w-input"
               placeholder="${esc(tokenMode === 'page' ? t('fbPageTokenPlaceholder') : t('fbUserTokenPlaceholder'))}"
             />
             <button type="submit" class="btn acc" ${addingManual ? 'disabled' : ''}>
@@ -1346,16 +1569,16 @@ export function renderAccountsView(state, lang, busyMap) {
                 <h3>${esc(t('noAccountsYet'))}</h3>
                 <p class="muted">${esc(t('noAccountsHint'))}</p>
               </div>`
-            : `<div class="flat-list" style="border:0;border-radius:0">
+            : `<div class="flat-list no-outer-border">
                 ${state.accounts
                   .map((a) => {
                     const isPageDirect = a.token_kind === 'page_direct';
                     return `
                   <div class="flat-row">
-                    <div class="row-start min-w-0">
-                      ${renderAvatar(a.name, '', 36, a.status === 'active' ? 'var(--gr)' : 'var(--rd)')}
+                    <div class="row-start min-w-0 flex-1">
+                      ${renderAvatar(a.name, '', 'md', a.status === 'active' ? 'gr' : 'rd')}
                       <div class="min-w-0">
-                        <strong style="font-size:13.5px">${esc(a.name)}</strong>
+                        <strong class="row-title">${esc(a.name)}</strong>
                         <div class="muted small-text ltr tabular">
                           ${esc(t(isPageDirect ? 'pageDirectBadge' : 'userTokenBadge'))} · ${esc(t('connectedPagesCount'))}: ${a.page_count}${a.token_expires_at ? ` · ${esc(t('tokenExpires'))}: ${esc(formatRelativeTime(a.token_expires_at, lang))}` : ''}
                         </div>
@@ -1366,8 +1589,8 @@ export function renderAccountsView(state, lang, busyMap) {
                       ${renderStatusBadge(a.status, t(`status_${a.status}`))}
                       ${
                         isPageDirect
-                          ? `<button type="button" class="btn sm acc" data-action="prepare-update-token" data-mode="page">${icons.key()}<span>${esc(t('updateTokenBtn'))}</span></button>`
-                          : `<button type="button" class="btn sm acc" data-action="select-pages" data-id="${a.id}">${icons.pages()}<span>${esc(t('selectPagesBtn'))}</span></button>`
+                          ? `<button type="button" class="btn sm" data-action="prepare-update-token" data-mode="page">${icons.key()}<span>${esc(t('updateTokenBtn'))}</span></button>`
+                          : `<button type="button" class="btn sm" data-action="select-pages" data-id="${a.id}">${icons.pages()}<span>${esc(t('selectPagesBtn'))}</span></button>`
                       }
                       <button type="button" class="btn sm" data-action="check-account" data-id="${a.id}">${icons.shield()}<span>${esc(t('checkTokenBtn'))}</span></button>
                       <button type="button" class="btn sm danger" data-action="confirm-delete-account" data-id="${a.id}" data-name="${esc(a.name)}" aria-label="${esc(t('deleteBtn'))}">${icons.trash()}</button>
@@ -1449,7 +1672,7 @@ function renderRepostEngineCard(state, lang, busyMap) {
                 </div>
                 ${
                   engine.has_github_token
-                    ? `<label class="row-start small-text" style="cursor:pointer">
+                    ? `<label class="row-start small-text cursor-pointer">
                          <input id="repostClearGithubTokenCb" type="checkbox" ${ef.clear_github_token ? 'checked' : ''} />
                          <span>${esc(t('repostGithubClearTokenBtn'))}</span>
                        </label>`
@@ -1469,7 +1692,7 @@ function renderRepostEngineCard(state, lang, busyMap) {
                 </div>
                 ${
                   engine.has_secret
-                    ? `<label class="row-start small-text" style="cursor:pointer">
+                    ? `<label class="row-start small-text cursor-pointer">
                          <input id="repostClearSecretCb" type="checkbox" ${ef.clear_secret ? 'checked' : ''} />
                          <span>${esc(t('relayClearSecretBtn'))}</span>
                        </label>`
@@ -1489,7 +1712,7 @@ function renderRepostEngineCard(state, lang, busyMap) {
           }
 
           <div class="row-start">
-            <button type="submit" class="btn acc" ${savingEngine ? 'disabled' : ''}>
+            <button type="submit" class="btn pri" ${savingEngine ? 'disabled' : ''}>
               ${savingEngine ? icons.spinner() : icons.check()}
               <span>${esc(t('repostEngineSaveBtn'))}</span>
             </button>
@@ -1568,14 +1791,14 @@ export function renderServersView(state, lang, busyMap) {
             </div>
           </div>
 
-          <label class="row-start small-text" style="cursor:pointer">
+          <label class="row-start small-text cursor-pointer">
             <input id="serverIsDefaultCb" type="checkbox" ${form.is_default ? 'checked' : ''} />
             <span>${esc(t('serverDefaultLabel'))}</span>
           </label>
 
           ${
             isEditing && form.has_secret
-              ? `<label class="row-start small-text" style="cursor:pointer">
+              ? `<label class="row-start small-text cursor-pointer">
                    <input id="serverClearSecretCb" type="checkbox" ${form.clear_secret ? 'checked' : ''} />
                    <span>${esc(t('relayClearSecretBtn'))}</span>
                  </label>`
@@ -1616,31 +1839,31 @@ export function renderServersView(state, lang, busyMap) {
             ? `<div class="empty-state">
                 ${illustrations.noPages()}
                 <h3>${esc(t('serversEmptyTitle'))}</h3>
-                <p class="muted" style="max-width:440px">${esc(t('serversEmptyHint'))}</p>
+                <p class="muted mw-440">${esc(t('serversEmptyHint'))}</p>
               </div>`
-            : `<div class="flat-list" style="border:0;border-radius:0">
+            : `<div class="flat-list no-outer-border">
                 ${servers
                   .map((s) => {
                     const testing = busyMap.has(`test-server:${s.id}`);
                     const testRes = state.serverTestResults?.[s.id] || null;
                     return `
                   <div class="flat-row">
-                    <div class="row-start min-w-0" style="flex:1">
+                    <div class="row-start min-w-0 flex-1">
                       <span class="conn-icon-inline">${icons.server()}</span>
-                      <div class="min-w-0" style="flex:1">
-                        <div class="row-start" style="gap:8px;flex-wrap:wrap">
-                          <strong style="font-size:13.5px">${esc(s.name)}</strong>
+                      <div class="min-w-0 flex-1">
+                        <div class="row-start">
+                          <strong class="row-title">${esc(s.name)}</strong>
                           ${s.is_default ? renderStatusBadge('active', t('serverDefaultBadge')) : ''}
                         </div>
                         <div class="muted small-text ltr text-truncate">${esc(s.relay_url)}</div>
-                        <div class="muted small-text" style="margin-top:2px">
+                        <div class="muted small-text mt-2xs">
                           <span>${esc(s.has_secret ? t('serverSecretProtected') : t('serverNoSecret'))}</span>
                           <span> · </span>
                           <span class="tabular">${esc(t('serverPagesUsing', { n: s.page_count || 0 }))}</span>
                         </div>
                         ${
                           testRes
-                            ? `<div class="small-text" style="margin-top:4px;color:${testRes.ok ? 'var(--gr)' : 'var(--rd)'};font-weight:700">${esc(testRes.message)}</div>`
+                            ? `<div class="small-text mt-xs fw-bold tone-${testRes.ok ? 'gr' : 'rd'}">${esc(testRes.message)}</div>`
                             : ''
                         }
                       </div>
@@ -1682,16 +1905,9 @@ function formatDurationSec(sec) {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
-function platformLabel(p) {
-  if (p === 'youtube') return 'YouTube';
-  if (p === 'tiktok') return 'TikTok';
-  if (p === 'instagram') return 'Instagram';
-  if (p === 'facebook') return 'Facebook';
-  if (p === 'x') return 'X';
-  if (p === 'vimeo') return 'Vimeo';
-  return 'Web';
-}
-
+/* ==========================================================================
+   Repost View — Clean Header + Stats + Source Cards ONLY (Zero hero/platform-tile wall, One CTA)
+   ========================================================================== */
 export function renderRepostView(state, lang, busyMap) {
   const t = (k, v) => translate(lang, k, v);
   const isAdmin = state.role === 'admin';
@@ -1729,78 +1945,67 @@ export function renderRepostView(state, lang, busyMap) {
           <h1>${esc(t('navRepost'))}</h1>
           <p>${esc(t('repostSubtitle'))}</p>
         </div>
-        <div class="vh-r">
-          <button type="button" class="btn acc" data-action="open-repost-wizard">
-            ${icons.plus()}<span>${esc(t('ccNewRepostBtn'))}</span>
-          </button>
-        </div>
+        ${
+          totalCount > 0
+            ? `<div class="vh-r">
+                 <button type="button" class="btn acc" data-action="open-repost-wizard">
+                   ${icons.plus()}<span>${esc(t('ccNewRepostBtn'))}</span>
+                 </button>
+               </div>`
+            : ''
+        }
       </div>
 
       ${
         !engine.configured
           ? `<div class="inline-alert inline-alert-warn">
                ${icons.alertTriangle()}
-               <div class="row" style="flex:1">
+               <div class="row flex-1">
                  <span>${esc(t(isAdmin ? 'repostEngineMissingAdmin' : 'repostEngineMissingCustomer'))}</span>
-                 ${isAdmin ? `<button type="button" class="btn sm acc" data-action="go-servers-from-repost">${esc(t('goToServersEngineBtn'))}</button>` : ''}
+                 ${isAdmin ? `<button type="button" class="btn sm" data-action="go-servers-from-repost">${esc(t('goToServersEngineBtn'))}</button>` : ''}
                </div>
              </div>`
           : ''
       }
 
-      <div class="rp-hero">
-        <div class="rp-copy">
-          <span class="bdg p">${esc(t('ccRepostHeroBadge'))}</span>
-          <h2>${esc(t('ccRepostHeroTitle'))}</h2>
-          <p>${esc(t('ccRepostHeroDesc'))}</p>
-          <button type="button" class="btn acc" data-action="open-repost-wizard">
-            ${icons.repeat()}<span>${esc(t('ccNewRepostBtn'))}</span>
-          </button>
-        </div>
-        <div class="plt-grid">
-          <div class="plt-chip" style="--c:#ef6b73">${icons.youtube()}YouTube</div>
-          <div class="plt-chip" style="--c:var(--bl)">${icons.tiktok()}TikTok</div>
-          <div class="plt-chip" style="--c:var(--am)">${icons.instagram()}Instagram</div>
-          <div class="plt-chip" style="--c:#4285f4">${icons.facebook()}Facebook</div>
-          <div class="plt-chip" style="--c:var(--mu)">${icons.xSocial()}X</div>
-          <div class="plt-chip" style="--c:var(--ac2)">${icons.link()}${esc(t('ccDirectUrl'))}</div>
-        </div>
-      </div>
-
       <div class="sum-grid">
-        <div class="sum-c" style="--c:var(--ac)">
+        <div class="sum-c tone-ac">
           <span>${esc(t('ccActiveAutomations'))}</span>
           <strong class="ltr tabular">${activeCount}</strong>
           <small>${esc(t('ccRunningSources'))}</small>
         </div>
-        <div class="sum-c" style="--c:var(--gr)">
+        <div class="sum-c tone-gr">
           <span>${esc(t('repostPostedLabel'))}</span>
           <strong class="ltr tabular">${publishedTotal}</strong>
           <small>${esc(t('ccAllSources'))}</small>
         </div>
-        <div class="sum-c" style="--c:var(--bl)">
+        <div class="sum-c tone-bl">
           <span>${esc(t('ccDuplicatesSkipped'))}</span>
           <strong class="ltr tabular">${failedOrSkippedTotal}</strong>
           <small>${esc(t('ccIdMemoryProt'))}</small>
         </div>
-        <div class="sum-c" style="--c:var(--am)">
+        <div class="sum-c tone-am">
           <span>${esc(t('ccDueToday'))}</span>
           <strong class="ltr tabular">${slotsTotal}</strong>
           <small>${esc(t('ccAllSources'))}</small>
         </div>
       </div>
 
-      <div class="tb">
-        <div class="srch">
-          ${icons.search()}
-          <input id="rpSrch" type="search" placeholder="${esc(t('ccSearchRepostPlaceholder'))}" value="${esc(state.repostSearch || '')}" />
-        </div>
-        <div class="tabs" id="rpTabs">
-          <button type="button" class="tab ${!fStatus ? 'on' : ''}" data-action="set-repost-tab" data-val="">${esc(t('ccTabAll'))} <em>${totalCount}</em></button>
-          <button type="button" class="tab ${fStatus === 'active' ? 'on' : ''}" data-action="set-repost-tab" data-val="active">${esc(t('ccTabActive'))} <em>${activeCount}</em></button>
-          <button type="button" class="tab ${fStatus === 'paused' ? 'on' : ''}" data-action="set-repost-tab" data-val="paused">${esc(t('ccTabPaused'))} <em>${pausedCount}</em></button>
-        </div>
-      </div>
+      ${
+        totalCount > 0
+          ? `<div class="tb">
+               <div class="srch">
+                 ${icons.search()}
+                 <input id="rpSrch" type="search" placeholder="${esc(t('ccSearchRepostPlaceholder'))}" value="${esc(state.repostSearch || '')}" />
+               </div>
+               <div class="tabs" id="rpTabs">
+                 <button type="button" class="tab ${!fStatus ? 'on' : ''}" data-action="set-repost-tab" data-val="">${esc(t('ccTabAll'))} <em>${totalCount}</em></button>
+                 <button type="button" class="tab ${fStatus === 'active' ? 'on' : ''}" data-action="set-repost-tab" data-val="active">${esc(t('ccTabActive'))} <em>${activeCount}</em></button>
+                 <button type="button" class="tab ${fStatus === 'paused' ? 'on' : ''}" data-action="set-repost-tab" data-val="paused">${esc(t('ccTabPaused'))} <em>${pausedCount}</em></button>
+               </div>
+             </div>`
+          : ''
+      }
 
       <section>
         ${
@@ -1808,7 +2013,7 @@ export function renderRepostView(state, lang, busyMap) {
             ? `<div class="panel empty-state">
                  ${illustrations.noPages()}
                  <h3>${esc(t('repostEmptyTitle'))}</h3>
-                 <p class="muted" style="max-width:440px">${esc(t('repostEmptyHint'))}</p>
+                 <p class="muted mw-440">${esc(t('repostEmptyHint'))}</p>
                  <button type="button" class="btn acc" data-action="open-repost-wizard">${icons.plus()}<span>${esc(t('ccNewRepostBtn'))}</span></button>
                </div>`
             : filtered.length === 0
@@ -1816,7 +2021,7 @@ export function renderRepostView(state, lang, busyMap) {
                    ${illustrations.noSearch()}
                    <p class="muted">${esc(t('noFilterMatches'))}</p>
                  </div>`
-              : `<div class="lst" id="rpList">
+              : `<div class="rp-cards-grid" id="rpList">
                   ${filtered
                     .map((s) => {
                       let srcSlots = [];
@@ -1827,11 +2032,10 @@ export function renderRepostView(state, lang, busyMap) {
                       const retrying = busyMap.has(`repost-retry:${s.id}`);
                       const toggling = busyMap.has(`repost-pause:${s.id}`);
                       const togglingInstant = busyMap.has(`repost-instant:${s.id}`);
-                      const isPaused = s.status === 'paused';
                       const isStopped = s.status !== 'active';
                       const isInstant = Number(s.instant_mode || 0) === 1;
                       const mediaMode = s.media_mode || 'auto';
-                      const dotColor = isPaused ? 'var(--am)' : s.status === 'needs_attention' ? 'var(--rd)' : isInstant ? 'var(--ac2)' : 'var(--gr)';
+                      const dotTone = s.status === 'paused' ? 'am' : s.status === 'needs_attention' ? 'rd' : isInstant ? 'ac' : 'gr';
                       const pm = getPlatformMeta(s.platform);
                       const previewItems = Array.isArray(s.preview_items) ? s.preview_items : [];
                       const queuedCount = Number(s.queued_count || 0);
@@ -1840,95 +2044,90 @@ export function renderRepostView(state, lang, busyMap) {
                       const pct = totalItems > 0 ? Math.min(100, Math.round((postedCount / totalItems) * 100)) : 0;
 
                       return `
-                    <div class="rp-row-wrap">
-                      <div class="lr" style="--c:${dotColor}">
-                        <i class="lr-mark"></i>
-                        <div class="lr-main">
-                          <div class="lr-av" style="--c:${pm.color}">${pm.icon}</div>
-                          <div class="lr-id">
-                            <b>${esc(s.name)} → ${esc(s.page_name)}</b>
-                            <span class="ltr">${esc(s.source_url)}</span>
-                          </div>
+                    <article class="panel page-card tone-${dotTone}">
+                      <div class="page-card-head">
+                        <div class="lr-av av-lg tone-${esc(pm.tone)}">${pm.icon}</div>
+                        <div class="page-card-id">
+                          <h3 class="page-card-name">${esc(s.name)} → ${esc(s.page_name)}</h3>
+                          <div class="page-card-meta ltr">${esc(s.source_url)}</div>
                         </div>
-                        <span class="lr-badge">${renderStatusBadge(s.status, t(`status_${s.status}`))}</span>
-                        <div class="lr-cell lr-src">
-                          <div>
-                            <b>${esc(platformLabel(s.platform))} · ${esc(t(`sort_${s.sort_order || 'newest'}`))}</b>
-                            <span class="ltr tabular">${srcSlots.map((x) => esc(formatTime12h(x))).join(', ') || '-'} · ≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m · ${esc(t(`mediaShort_${mediaMode}`))}</span>
-                          </div>
+                        <div class="page-card-status">
+                          ${renderStatusBadge(s.status, t(`status_${s.status}`))}
+                          <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
                         </div>
-                        <div class="lr-cell lr-stat">
-                          <b class="ltr tabular">${postedCount} ${esc(t('repostPostedLabel'))}</b>
-                          <span class="ltr tabular">${queuedCount} ${esc(t('repostQueuedLabel'))}${Number(s.failed_count || 0) > 0 ? ` · ${s.failed_count} ${esc(t('repostFailedLabel'))}` : ''}</span>
-                        </div>
-                        <div class="lr-cell lr-sch">
-                          <b class="ltr tabular">${Number(s.daily_cap || srcSlots.length || 3)} / day</b>
-                          <div class="pbar inline"><i style="width:${pct}%;background:${dotColor}"></i></div>
-                        </div>
-                        <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
                       </div>
 
-                      <div class="rp-sub-bar">
-                        <div class="row-start" style="flex-wrap:wrap">
-                          <button type="button" class="rp-instant-btn ${isInstant ? 'on' : ''}" data-action="toggle-repost-instant" data-id="${s.id}" data-instant="${isInstant ? '1' : '0'}" ${togglingInstant ? 'disabled' : ''}>
-                            ${togglingInstant ? icons.spinner() : icons.bolt()}
-                            <span>${esc(isInstant ? t('instantOnBadge') : t('instantModeLabel'))}</span>
-                            <span class="rp-instant-pill">${esc(isInstant ? 'ON' : 'OFF')}</span>
-                          </button>
-                          <button type="button" class="btn sm acc" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
-                            ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
-                          </button>
-                          <button type="button" class="btn sm" data-action="sync-repost-source" data-id="${s.id}" ${syncing ? 'disabled' : ''}>
-                            ${syncing ? icons.spinner() : icons.refresh()}<span>${esc(t('repostSyncBtn'))}</span>
-                          </button>
-                          <button type="button" class="btn sm" data-action="open-repost-queue" data-id="${s.id}" data-name="${esc(s.name)}">
-                            ${icons.video()}<span>${esc(t('repostViewQueueBtn'))}</span>
-                          </button>
-                          ${
-                            Number(s.failed_count || 0) > 0
-                              ? `<button type="button" class="btn sm" data-action="retry-repost-failed" data-id="${s.id}" ${retrying ? 'disabled' : ''}>
-                                   ${retrying ? icons.spinner() : icons.refresh()}<span>${esc(t('repostRetryFailedBtn'))}</span>
-                                 </button>`
-                              : ''
-                          }
-                          <button type="button" class="btn sm" data-action="edit-repost-source" data-id="${s.id}">
-                            ${icons.edit()}<span>${esc(t('editPage'))}</span>
-                          </button>
-                          <button type="button" class="btn sm danger" data-action="confirm-delete-repost" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
-                            ${icons.trash()}
-                          </button>
+                      <div class="page-card-metrics">
+                        <div class="page-metric">
+                          <span class="muted small-text">${esc(platformLabel(s.platform))} · ${esc(t(`sort_${s.sort_order || 'newest'}`))}</span>
+                          <strong class="ltr tabular">${postedCount} ${esc(t('repostPostedLabel'))} · ${queuedCount} ${esc(t('repostQueuedLabel'))}</strong>
                         </div>
+                        <div class="page-metric end">
+                          <span class="muted small-text">≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m · ${esc(t(`mediaShort_${mediaMode}`))}</span>
+                          <strong class="ltr tabular">${srcSlots.map((x) => esc(formatTime12h(x))).join(', ') || '-'}</strong>
+                        </div>
+                      </div>
+                      <div class="pbar full"><i data-bar-w="${pct}" data-bar-tone="${dotTone}"></i></div>
 
-                        ${s.last_error ? `<div class="field-error" style="width:100%">${esc(s.last_error)}</div>` : ''}
-
+                      <div class="page-card-actions">
+                        <button type="button" class="rp-instant-btn ${isInstant ? 'on' : ''}" data-action="toggle-repost-instant" data-id="${s.id}" data-instant="${isInstant ? '1' : '0'}" ${togglingInstant ? 'disabled' : ''}>
+                          ${togglingInstant ? icons.spinner() : icons.bolt()}
+                          <span>${esc(isInstant ? t('instantOnBadge') : t('instantModeLabel'))}</span>
+                          <span class="rp-instant-pill">${esc(isInstant ? 'ON' : 'OFF')}</span>
+                        </button>
+                        <button type="button" class="btn sm" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
+                          ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
+                        </button>
+                        <button type="button" class="btn sm" data-action="sync-repost-source" data-id="${s.id}" ${syncing ? 'disabled' : ''}>
+                          ${syncing ? icons.spinner() : icons.refresh()}<span>${esc(t('repostSyncBtn'))}</span>
+                        </button>
+                        <button type="button" class="btn sm" data-action="open-repost-queue" data-id="${s.id}" data-name="${esc(s.name)}">
+                          ${icons.video()}<span>${esc(t('repostViewQueueBtn'))}</span>
+                        </button>
                         ${
-                          previewItems.length > 0
-                            ? `<div class="repost-preview-strip">
-                                 ${previewItems
-                                   .slice(0, 3)
-                                   .map((it, idx) => {
-                                     const vStr = formatCompactViews(it.view_count);
-                                     const dStr = formatDurationSec(it.duration_sec);
-                                     const isPhotoItem = it.media_kind === 'photo';
-                                     return `
-                                   <div class="repost-mini-card">
-                                     <span class="repost-mini-num ltr tabular">#${idx + 1}</span>
-                                     ${it.thumbnail_url ? `<img src="${esc(it.thumbnail_url)}" alt="" class="repost-mini-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
-                                     <div class="min-w-0" style="flex:1">
-                                       <div class="repost-mini-title">${esc(it.title || it.video_id)}</div>
-                                       <div class="muted small-text ltr tabular row-start" style="gap:5px">
-                                         <span class="rp-type-chip ${isPhotoItem ? 'photo' : 'video'}">${isPhotoItem ? icons.image() : icons.video()}${esc(t(isPhotoItem ? 'mediaKindPhoto' : 'mediaKindVideo'))}</span>
-                                         <span>${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : ''].filter(Boolean).join(' · ')}</span>
-                                       </div>
-                                     </div>
-                                   </div>`;
-                                   })
-                                   .join('')}
-                               </div>`
+                          Number(s.failed_count || 0) > 0
+                            ? `<button type="button" class="btn sm" data-action="retry-repost-failed" data-id="${s.id}" ${retrying ? 'disabled' : ''}>
+                                 ${retrying ? icons.spinner() : icons.refresh()}<span>${esc(t('repostRetryFailedBtn'))}</span>
+                               </button>`
                             : ''
                         }
+                        <button type="button" class="btn sm" data-action="edit-repost-source" data-id="${s.id}">
+                          ${icons.edit()}<span>${esc(t('editPage'))}</span>
+                        </button>
+                        <button type="button" class="btn sm danger ml" data-action="confirm-delete-repost" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
+                          ${icons.trash()}
+                        </button>
                       </div>
-                    </div>`;
+
+                      ${s.last_error ? `<div class="field-error w-full">${esc(s.last_error)}</div>` : ''}
+
+                      ${
+                        previewItems.length > 0
+                          ? `<div class="repost-preview-strip">
+                               ${previewItems
+                                 .slice(0, 3)
+                                 .map((it, idx) => {
+                                   const vStr = formatCompactViews(it.view_count);
+                                   const dStr = formatDurationSec(it.duration_sec);
+                                   const isPhotoItem = it.media_kind === 'photo';
+                                   return `
+                                 <div class="repost-mini-card">
+                                   <span class="repost-mini-num ltr tabular">#${idx + 1}</span>
+                                   ${it.thumbnail_url ? `<img src="${esc(it.thumbnail_url)}" alt="" class="repost-mini-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
+                                   <div class="min-w-0 flex-1">
+                                     <div class="repost-mini-title">${esc(it.title || it.video_id)}</div>
+                                     <div class="muted small-text ltr tabular row-start">
+                                       <span class="rp-type-chip ${isPhotoItem ? 'photo' : 'video'}">${isPhotoItem ? icons.image() : icons.video()}${esc(t(isPhotoItem ? 'mediaKindPhoto' : 'mediaKindVideo'))}</span>
+                                       <span>${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : ''].filter(Boolean).join(' · ')}</span>
+                                     </div>
+                                   </div>
+                                 </div>`;
+                                 })
+                                 .join('')}
+                             </div>`
+                          : ''
+                      }
+                    </article>`;
                     })
                     .join('')}
                 </div>
@@ -1957,13 +2156,13 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
   const showCustomCap = capMode === 'custom_only' || capMode === 'original_plus_custom';
 
   const platformTiles = [
-    { id: 'youtube', label: 'YouTube', color: '#ef6b73', icon: icons.youtube(), ph: 'https://www.youtube.com/@ChannelName/shorts' },
-    { id: 'tiktok', label: 'TikTok', color: 'var(--bl)', icon: icons.tiktok(), ph: 'https://www.tiktok.com/@username' },
-    { id: 'instagram', label: 'Instagram', color: 'var(--am)', icon: icons.instagram(), ph: 'https://www.instagram.com/username/reels' },
-    { id: 'facebook', label: 'Facebook', color: '#4285f4', icon: icons.facebook(), ph: 'https://www.facebook.com/pagename/videos' },
-    { id: 'x', label: 'X', color: 'var(--mu)', icon: icons.xSocial(), ph: 'https://x.com/username' },
-    { id: 'vimeo', label: 'Vimeo', color: '#1ab7ea', icon: icons.vimeo(), ph: 'https://vimeo.com/channel' },
-    { id: 'other', label: t('ccDirectUrl'), color: 'var(--ac2)', icon: icons.link(), ph: 'https://example.com/video-or-feed' },
+    { id: 'youtube', label: 'YouTube', tone: 'yt', icon: icons.youtube(), ph: 'https://www.youtube.com/@ChannelName/shorts' },
+    { id: 'tiktok', label: 'TikTok', tone: 'bl', icon: icons.tiktok(), ph: 'https://www.tiktok.com/@username' },
+    { id: 'instagram', label: 'Instagram', tone: 'am', icon: icons.instagram(), ph: 'https://www.instagram.com/username/reels' },
+    { id: 'facebook', label: 'Facebook', tone: 'fb', icon: icons.facebook(), ph: 'https://www.facebook.com/pagename/videos' },
+    { id: 'x', label: 'X', tone: 'mu', icon: icons.xSocial(), ph: 'https://x.com/username' },
+    { id: 'vimeo', label: 'Vimeo', tone: 'vm', icon: icons.vimeo(), ph: 'https://vimeo.com/channel' },
+    { id: 'other', label: t('ccDirectUrl'), tone: 'ac', icon: icons.link(), ph: 'https://example.com/video-or-feed' },
   ];
   const activeTile = platformTiles.find((x) => x.id === (wiz.platform || 'youtube')) || platformTiles[0];
 
@@ -1990,7 +2189,7 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
               ${platformTiles
                 .map(
                   (pt) => `
-                <button type="button" class="plt-t ${(wiz.platform || 'youtube') === pt.id ? 'on' : ''}" style="--c:${pt.color}" data-action="wiz-pick-platform" data-pl="${pt.id}">
+                <button type="button" class="plt-t tone-${esc(pt.tone)} ${(wiz.platform || 'youtube') === pt.id ? 'on' : ''}" data-action="wiz-pick-platform" data-pl="${pt.id}">
                   ${pt.icon}<span>${esc(pt.label)}</span>
                 </button>`
                 )
@@ -2070,9 +2269,9 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
               pages.length === 0
                 ? `<div class="inline-alert inline-alert-warn">
                      ${icons.alertTriangle()}
-                     <div class="row" style="flex:1">
+                     <div class="row flex-1">
                        <span>${esc(t('repostNoPagesWarn'))}</span>
-                       <button type="button" class="btn sm acc" data-action="go-accounts-from-repost">${esc(t('goToAccountsCta'))}</button>
+                       <button type="button" class="btn sm" data-action="go-accounts-from-repost">${esc(t('goToAccountsCta'))}</button>
                      </div>
                    </div>`
                 : `<div class="chk-lst">
@@ -2083,7 +2282,7 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
                          return `
                        <button type="button" class="chk-r ${selected ? 'on' : ''}" data-action="wiz-pick-page" data-val="${p.id}">
                          <span class="chk-box">${icons.check()}</span>
-                         ${renderAvatar(p.name, p.picture_url, 28)}
+                         ${renderAvatar(p.name, p.picture_url, 'sm')}
                          <span class="chk-cp">
                            <b>${esc(p.name)}</b>
                            <small>${esc(p.account_name)}${esc(srvText)}</small>
@@ -2122,9 +2321,9 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
                   <button type="button" class="seg-btn ${period === 'AM' ? 'active' : ''}" data-action="set-repost-period" data-val="AM">AM</button>
                   <button type="button" class="seg-btn ${period === 'PM' ? 'active' : ''}" data-action="set-repost-period" data-val="PM">PM</button>
                 </div>
-                <button type="button" id="addRepostSlotBtn" class="btn sm acc">${icons.plus()}<span>${esc(t('addSlotBtn'))}</span></button>
+                <button type="button" id="addRepostSlotBtn" class="btn sm">${icons.plus()}<span>${esc(t('addSlotBtn'))}</span></button>
               </div>
-              <div class="row-start small-text muted" style="margin-top:4px">
+              <div class="row-start small-text muted mt-xs">
                 <span>${esc(t('scheduleQuickAdd'))}:</span>
                 ${['09:00', '15:00', '21:00']
                   .filter((q) => !slots.includes(q))
@@ -2144,7 +2343,7 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
               </div>
             </div>
 
-            ${rf.instant_mode ? `<div class="sn" style="margin-bottom:10px">${icons.bolt()}<span>${esc(t('repostInstantFallbackNote'))}</span></div>` : ''}
+            ${rf.instant_mode ? `<div class="sn mb-sm">${icons.bolt()}<span>${esc(t('repostInstantFallbackNote'))}</span></div>` : ''}
 
             <div class="grp">
               <label for="repostCaptionModeSelect">${esc(t('repostCaptionModeLabel'))}</label>
@@ -2175,7 +2374,7 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
               </select>
             </div>
             <div class="server-select-box inf-rows">
-              <div class="inf-row"><span>${esc(t('repostUrlLabel'))}</span><b class="ltr text-truncate" style="max-width:60%">${esc(rf.source_url || '-')}</b></div>
+              <div class="inf-row"><span>${esc(t('repostUrlLabel'))}</span><b class="ltr text-truncate mw-60">${esc(rf.source_url || '-')}</b></div>
               <div class="inf-row"><span>${esc(t('repostTargetPageLabel'))}</span><b>${esc(pages.find((x) => String(x.id) === String(rf.page_id || pages[0]?.id))?.name || '-')}</b></div>
               <div class="inf-row"><span>${esc(t('repostMediaModeLabel'))}</span><b>${esc(t(`mediaShort_${rf.media_mode || 'auto'}`))}</b></div>
               <div class="inf-row"><span>${esc(t('instantModeLabel'))}</span><b>${esc(rf.instant_mode ? t('instantOnBadge') : t('instantOffLabel'))}</b></div>
@@ -2222,7 +2421,7 @@ export function renderRepostQueueModal(modal, lang, busyMap) {
         </div>
         ${
           modal.loading
-            ? `<div class="skeleton-line w-100" style="height:120px"></div>`
+            ? `<div class="skeleton-line w-100 h-skel-xl"></div>`
             : modal.error
               ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(modal.error)}</span></div>`
               : items.length === 0
@@ -2239,13 +2438,13 @@ export function renderRepostQueueModal(modal, lang, busyMap) {
                          return `
                        <div class="repost-queue-row">
                          ${it.thumbnail_url ? `<img src="${esc(it.thumbnail_url)}" alt="" class="repost-queue-thumb" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />` : ''}
-                         <div class="min-w-0" style="flex:1">
+                         <div class="min-w-0 flex-1">
                            <div class="repost-mini-title">${esc(it.title || it.video_id)}</div>
-                           <div class="muted small-text ltr tabular row-start" style="gap:6px">
+                           <div class="muted small-text ltr tabular row-start">
                              <span class="rp-type-chip ${isPhotoItem ? 'photo' : 'video'}">${isPhotoItem ? icons.image() : icons.video()}${esc(t(isPhotoItem ? 'mediaKindPhoto' : 'mediaKindVideo'))}</span>
                              <span>${[dStr, vStr ? `${vStr} ${t('repostViewsShort')}` : '', it.upload_date || ''].filter(Boolean).join(' · ')}</span>
                            </div>
-                           ${it.fb_post_id ? `<div class="small-text ltr" style="color:var(--gr)">FB ID: ${esc(it.fb_post_id)}</div>` : ''}
+                           ${it.fb_post_id ? `<div class="small-text ltr tone-gr">FB ID: ${esc(it.fb_post_id)}</div>` : ''}
                            ${it.error ? `<div class="field-error">${esc(it.error)}</div>` : ''}
                          </div>
                          <div class="row-start">
@@ -2287,7 +2486,7 @@ export function renderLicensesView(state, lang, busyMap) {
           <div><h2>${esc(t('createLicenseBtn'))}</h2></div>
         </div>
         <div class="card-pad stack">
-          <form id="createLicenseForm" class="form-grid-3" style="align-items:end">
+          <form id="createLicenseForm" class="form-grid-3 align-end">
             <div class="field-wrap">
               <label for="licLabelInput">${esc(t('licLabelInput'))}</label>
               <input id="licLabelInput" class="input" maxlength="120" placeholder="${esc(t('licLabelPlaceholder'))}" />
@@ -2315,14 +2514,14 @@ export function renderLicensesView(state, lang, busyMap) {
 
           ${
             state.createdLicenseKey
-              ? `<div class="stack-sm server-select-box" style="border-color:var(--ac)">
+              ? `<div class="stack-sm server-select-box border-ac">
                   <div class="row">
                     <strong>${esc(t('licCreatedTitle'))}</strong>
                     <button type="button" class="ico-btn" id="dismissCreatedKeyBtn" aria-label="${esc(t('closeBtn'))}">${icons.close()}</button>
                   </div>
-                  <div class="code-box ltr" style="font-size:15px;font-weight:700">${esc(state.createdLicenseKey)}</div>
+                  <div class="code-box ltr code-key-lg">${esc(state.createdLicenseKey)}</div>
                   <div class="row-start">
-                    <button type="button" class="btn sm acc ${state.licenseKeyCopied ? 'is-copied' : ''}" id="copyCreatedKeyBtn">
+                    <button type="button" class="btn sm pri ${state.licenseKeyCopied ? 'is-copied' : ''}" id="copyCreatedKeyBtn">
                       ${state.licenseKeyCopied ? icons.check() : icons.copy()}
                       <span>${esc(state.licenseKeyCopied ? t('copiedMsg') : t('copyKeyBtn'))}</span>
                     </button>
@@ -2355,16 +2554,16 @@ export function renderLicensesView(state, lang, busyMap) {
                     return `
                     <div class="lic-grid-row">
                       <div class="min-w-0">
-                        <div style="font-weight:700;font-size:13px">${esc(lic.label || `#${lic.id}`)}</div>
+                        <div class="row-title">${esc(lic.label || `#${lic.id}`)}</div>
                         ${
                           hasFullKey
-                            ? `<div class="code-box ltr tabular" style="margin-top:5px;font-size:11.5px;padding:5px 8px;word-break:break-all">${esc(revealed ? lic.raw_key : `${lic.key_prefix}••••••••••••`)}</div>
-                               <div class="row-start" style="margin-top:6px;gap:6px;flex-wrap:wrap">
+                            ? `<div class="code-box ltr tabular code-key-compact">${esc(revealed ? lic.raw_key : `${lic.key_prefix}••••••••••••`)}</div>
+                               <div class="row-start mt-xs">
                                  <button type="button" class="btn sm" data-action="toggle-reveal-license" data-id="${lic.id}">
                                    ${revealed ? icons.eyeOff() : icons.eye()}
                                    <span>${esc(t(revealed ? 'licHideKeyBtn' : 'licShowKeyBtn'))}</span>
                                  </button>
-                                 <button type="button" class="btn sm acc" data-action="copy-license-key" data-key="${esc(lic.raw_key)}">
+                                 <button type="button" class="btn sm" data-action="copy-license-key" data-key="${esc(lic.raw_key)}">
                                    ${icons.copy()}
                                    <span>${esc(t('copyKeyBtn'))}</span>
                                  </button>
@@ -2379,7 +2578,7 @@ export function renderLicensesView(state, lang, busyMap) {
                                </div>`
                             : `<div class="muted small-text ltr tabular">${esc(lic.key_prefix)} · ${esc(t('licLegacyKeyHint'))}</div>`
                         }
-                        <div class="muted small-text" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px">
+                        <div class="muted small-text row-start mt-xs">
                           <span>${esc(t('licCreatedAtLabel'))}: <span class="ltr tabular">${esc(formatExactUtc(lic.created_at) || '-')}</span></span>
                           <span>·</span>
                           <span>${esc(t('licAccountsCountLabel'))}: <strong class="tabular">${Number(lic.account_count || 0)}</strong></span>
@@ -2396,7 +2595,7 @@ export function renderLicensesView(state, lang, busyMap) {
                       </div>
                       <div class="min-w-0">
                         <span class="mobile-meta-label">${esc(t('licColDrive'))}</span>
-                        ${lic.google_email ? `<span class="ltr small-text text-truncate" style="display:block">${esc(lic.google_email)}</span>` : '<span class="muted">-</span>'}
+                        ${lic.google_email ? `<span class="ltr small-text text-truncate block">${esc(lic.google_email)}</span>` : '<span class="muted">-</span>'}
                       </div>
                       <div title="${esc(lic.expires_at ? formatExactUtc(lic.expires_at) : '')}">
                         <span class="mobile-meta-label">${esc(t('licColExpires'))}</span>
@@ -2466,7 +2665,7 @@ export function renderLogsView(state, lang) {
         ${
           state.events.length === 0
             ? `<div class="empty-state">${illustrations.noLogs()}<p class="muted">${esc(t('noLogsFound'))}</p></div>`
-            : `<div class="flat-list" style="border:0;border-radius:0">
+            : `<div class="flat-list no-outer-border">
                 ${state.events
                   .map(
                     (ev) => `
@@ -2474,12 +2673,12 @@ export function renderLogsView(state, lang) {
                       <div class="row">
                         <div class="row-start">
                           ${renderStatusBadge(ev.level, t(`level_${ev.level}`))}
-                          <span class="code-box ltr" style="padding:2px 7px;font-size:10.5px">${esc(ev.event_type)}</span>
-                          ${ev.page_name ? `<strong style="font-size:12px">${esc(ev.page_name)}</strong>` : ''}
+                          <span class="code-box ltr code-pill">${esc(ev.event_type)}</span>
+                          ${ev.page_name ? `<strong class="small-strong">${esc(ev.page_name)}</strong>` : ''}
                         </div>
                         <span class="muted small-text" title="${esc(formatExactUtc(ev.created_at))}">${esc(formatRelativeTime(ev.created_at, lang))}</span>
                       </div>
-                      <div style="word-break:break-word;font-size:12px;color:var(--mu)">${esc(ev.message)}</div>
+                      <div class="wrap-anywhere muted">${esc(ev.message)}</div>
                     </article>`
                   )
                   .join('')}
@@ -2505,7 +2704,7 @@ export function renderSettingsView(state, lang) {
           <h1>${esc(t('navSettings'))}</h1>
           <p>${esc(t('settingsAppearanceDesc'))}</p>
         </div>
-        <button type="button" class="btn pri" id="settingsLangBtn">${icons.globe()}<span>${esc(t('langToggle'))}</span></button>
+        <button type="button" class="btn acc" id="settingsLangBtn">${icons.globe()}<span>${esc(t('langToggle'))}</span></button>
       </div>
 
       <div class="set-grid">
@@ -2535,7 +2734,7 @@ export function renderSettingsView(state, lang) {
               ${ACCENT_PRESETS.map(
                 (a) => `
                 <button type="button" class="accent-card ${state.accent === a.id ? 'active' : ''}" data-action="set-accent" data-val="${a.id}">
-                  <span class="accent-swatch" style="background:linear-gradient(135deg,${a.c1},${a.c2})"></span>
+                  <span class="accent-swatch swatch-${esc(a.id)}"></span>
                   <span>${esc(t(`accent_${a.id}`))}</span>
                 </button>`
               ).join('')}
@@ -2551,16 +2750,25 @@ export function renderSettingsView(state, lang) {
             <div class="inf-row"><span>${esc(t('ccWorkspaceRole'))}</span><b>${esc(isAdmin ? t('workspaceAdmin') : t('workspaceLicense'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccConnectedAccs'))}</span><b class="ltr tabular">${accountsCount}</b></div>
             <div class="inf-row"><span>${esc(t('ccConnectedPages'))}</span><b class="ltr tabular">${pagesCount}</b></div>
-            <div class="inf-row"><span>${esc(t('ccDriveStatus'))}</span><b style="color:${driveOk ? 'var(--gr)' : 'var(--am)'}">${esc(driveOk ? t('ccEnabled') : t('googleNotConnected'))}</b></div>
-            <div class="inf-row"><span>${esc(t('ccCloudEngine'))}</span><b style="color:${engineOk ? 'var(--gr)' : 'var(--am)'}">${esc(engineOk ? t('repostEngineOnline') : t('repostEngineNotSet'))}</b></div>
+            <div class="inf-row"><span>${esc(t('ccDriveStatus'))}</span><b class="tone-${driveOk ? 'gr' : 'am'}">${esc(driveOk ? t('ccEnabled') : t('googleNotConnected'))}</b></div>
+            <div class="inf-row"><span>${esc(t('ccCloudEngine'))}</span><b class="tone-${engineOk ? 'gr' : 'am'}">${esc(engineOk ? t('repostEngineOnline') : t('repostEngineNotSet'))}</b></div>
           </div>
+          ${
+            !state.pwaInstalled && (state.deferredInstallPrompt || state.isIosSafari)
+              ? `<div class="mt-sm">
+                   <button type="button" class="btn w-full" id="settingsInstallPwaBtn">${icons.download()}<span>${esc(t('pwaInstallBtn'))}</span></button>
+                 </div>`
+              : state.pwaInstalled
+                ? `<div class="mt-sm">${renderStatusBadge('active', t('pwaInstalledBadge'))}</div>`
+                : ''
+          }
         </div>
 
         <div class="set-card panel">
           <h2>${esc(t('ccSetStorage'))}</h2>
           <p>${esc(t('ccSetStorageDesc'))}</p>
           <div class="inf-rows">
-            <div class="inf-row"><span>${esc(t('ccDeleteAfterPub'))}</span><b style="color:var(--gr)">${esc(t('ccEnabled'))}</b></div>
+            <div class="inf-row"><span>${esc(t('ccDeleteAfterPub'))}</span><b class="tone-gr">${esc(t('ccEnabled'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccTempStorage'))}</span><b>${esc(t('ccTempZero'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccMaxFileSize'))}</span><b>${esc(t('ccZeroLocalHeld'))}</b></div>
           </div>
@@ -2573,6 +2781,56 @@ export function renderSettingsView(state, lang) {
             <div class="inf-row"><span>${esc(t('ccDupPrimary'))}</span><b>${esc(t('ccDupPrimaryVal'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccDupSecondary'))}</span><b>${esc(t('ccDupSecondaryVal'))}</b></div>
             <div class="inf-row"><span>${esc(t('settingsLangTitle'))}</span><b>${esc(lang === 'ps' ? 'پښتو (RTL)' : 'English (LTR)')}</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderMoreSheetModal(open, navOverflowItems, state, lang) {
+  if (!open) return '';
+  const t = (k) => translate(lang, k);
+  const canInstall = !state.pwaInstalled && (Boolean(state.deferredInstallPrompt) || Boolean(state.isIosSafari));
+
+  return `
+    <div class="cs-backdrop" data-action="close-more-sheet-backdrop">
+      <div class="cs-sheet more-sheet" role="dialog" aria-modal="true" aria-label="${esc(t('moreMenuTitle'))}">
+        <div class="cs-sheet-handle" aria-hidden="true"></div>
+        <div class="cs-sheet-head">
+          <strong class="cs-sheet-title">${esc(t('moreMenuTitle'))}</strong>
+          <button type="button" class="ico-btn" data-action="close-more-sheet" aria-label="${esc(t('closeBtn'))}">${icons.close()}</button>
+        </div>
+        <div class="more-sheet-body stack-sm">
+          <div class="more-nav-grid">
+            ${navOverflowItems
+              .map(
+                (n) => `
+              <button type="button" class="more-tile ${state.tab === n.id ? 'on' : ''}" data-tab="${n.id}">
+                <span class="more-tile-ic">${n.icon}</span>
+                <span>${esc(n.label)}</span>
+              </button>`
+              )
+              .join('')}
+          </div>
+          <div class="divider"></div>
+          <div class="stack-sm">
+            <button type="button" class="more-action-row" id="moreRefreshBtn">
+              ${icons.refresh()}<span>${esc(t('refreshBtn'))}</span>
+            </button>
+            <button type="button" class="more-action-row" id="morePaletteBtn">
+              ${icons.search()}<span>${esc(t('cmdButtonLabel'))}</span>
+            </button>
+            ${
+              canInstall
+                ? `<button type="button" class="more-action-row" id="moreInstallPwaBtn">
+                     ${icons.download()}<span>${esc(t('pwaInstallBtn'))}</span>
+                   </button>`
+                : ''
+            }
+            <button type="button" class="more-action-row tone-rd" id="moreLogoutBtn">
+              ${icons.logout()}<span>${esc(t('logoutBtn'))}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -2611,7 +2869,7 @@ export function renderCommandPalette(palette, pages, globalPause, lang, isAdmin 
         <div class="palette-list">
           ${
             actions.length === 0 && matchedPages.length === 0
-              ? `<div class="muted small-text" style="padding:16px;text-align:center">${esc(t('cmdNoResults'))}</div>`
+              ? `<div class="muted small-text empty-center">${esc(t('cmdNoResults'))}</div>`
               : ''
           }
           ${
@@ -2636,7 +2894,7 @@ export function renderCommandPalette(palette, pages, globalPause, lang, isAdmin 
                      (p) => `
                    <button type="button" class="palette-item" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule">
                      <span class="row-start">
-                       ${renderAvatar(p.name, p.picture_url, 24)}
+                       ${renderAvatar(p.name, p.picture_url, 'sm')}
                        <span>${esc(p.name)}</span>
                      </span>
                      ${renderStatusBadge(p.status, t(`status_${p.status}`))}
@@ -2683,7 +2941,7 @@ export function renderPickPagesModal(modal, lang) {
         </div>
         ${
           modal.loading
-            ? `<div class="skeleton-line w-100" style="height:80px"></div>`
+            ? `<div class="skeleton-line w-100 h-skel-md"></div>`
             : modal.error
               ? `<div class="inline-alert inline-alert-danger">${icons.xCircle()}<span>${esc(modal.error)}</span></div>`
               : `
@@ -2694,9 +2952,12 @@ export function renderPickPagesModal(modal, lang) {
                   (p) => `
                   <label class="checkbox-row">
                     <input type="checkbox" class="pick-page-cb" value="${esc(p.fb_page_id)}" ${modal.selected.has(p.fb_page_id) ? 'checked' : ''} />
-                    ${renderAvatar(p.name, p.picture_url, 28)}
-                    <span class="min-w-0" style="flex:1"><strong>${esc(p.name)}</strong> <span class="muted ltr small-text">· ${esc(p.fb_page_id)}</span></span>
-                    ${p.alreadyAdded ? `<span class="muted small-text">${esc(t('alreadyAdded'))}</span>` : ''}
+                    ${renderAvatar(p.name, p.picture_url, 'sm')}
+                    <div class="min-w-0 flex-1">
+                      <strong class="wrap-anywhere">${esc(p.name)}</strong>
+                      <div class="muted small-text ltr">${esc(p.fb_page_id)}</div>
+                    </div>
+                    ${p.alreadyAdded ? renderStatusBadge('active', t('alreadyAdded')) : ''}
                   </label>`
                 )
                 .join('')}
@@ -2704,7 +2965,8 @@ export function renderPickPagesModal(modal, lang) {
             <div class="row-start">
               <button type="button" id="savePickedPagesBtn" class="btn acc">${esc(t('addSelectedPagesBtn'))}</button>
               <button type="button" class="btn" data-action="close-modal">${esc(t('cancelBtn'))}</button>
-            </div>`
+            </div>
+          `
         }
       </div>
     </div>

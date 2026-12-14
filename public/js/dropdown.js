@@ -92,7 +92,7 @@ function openCustomSelect(selectEl, triggerBtn) {
     selected: o.value === selectEl.value,
   }));
 
-  const isMobile = window.innerWidth <= 780;
+  const isMobile = window.innerWidth <= 900;
   const isCompact = selectEl.classList.contains('time12-select');
   const searchable = !isCompact && (selectEl.dataset.search === '1' || options.length >= 7);
   const title = findFieldLabel(selectEl);
@@ -220,14 +220,9 @@ function renderPortal() {
     if (leftPos < 12) leftPos = 12;
     if (leftPos + maxW > window.innerWidth - 12) leftPos = window.innerWidth - maxW - 12;
 
-    const topStyle = openUp
-      ? `bottom:${Math.round(window.innerHeight - rect.top + 6)}px;`
-      : `top:${Math.round(rect.bottom + 6)}px;`;
-
     portal.innerHTML = `
       <div
         class="cs-popover ${openUp ? 'open-up' : 'open-down'} ${s.isCompact ? 'cs-popover-compact' : ''}"
-        style="left:${Math.round(leftPos)}px;${topStyle}min-width:${Math.round(minW)}px;max-width:${Math.round(maxW)}px;"
         role="dialog"
       >
         ${
@@ -235,9 +230,21 @@ function renderPortal() {
             ? `<div class="cs-search-box">${SEARCH_SVG}<input id="csSearchInput" class="cs-search-input" type="search" placeholder="${esc(searchPlaceholder)}" value="${esc(s.query)}" autocomplete="off" /></div>`
             : ''
         }
-        <div class="cs-list" role="listbox" style="max-height:${Math.round(availH - (s.searchable ? 48 : 12))}px">${listHtml}</div>
+        <div class="cs-list" role="listbox">${listHtml}</div>
       </div>
     `;
+    const popEl = portal.querySelector('.cs-popover');
+    if (popEl) {
+      popEl.style.left = `${Math.round(leftPos)}px`;
+      if (openUp) popEl.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`;
+      else popEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+      popEl.style.minWidth = `${Math.round(minW)}px`;
+      popEl.style.maxWidth = `${Math.round(maxW)}px`;
+    }
+    const listBox = portal.querySelector('.cs-list');
+    if (listBox) {
+      listBox.style.maxHeight = `${Math.round(availH - (s.searchable ? 48 : 12))}px`;
+    }
   }
 
   const listEl = portal.querySelector('.cs-list');
