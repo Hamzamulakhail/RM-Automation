@@ -686,12 +686,12 @@ export function renderPagesDirectory(
                               ${icons.sliders()}<span>${esc(t('drawerTabSchedule'))}</span>
                             </button>
                             <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="source" title="${esc(t('configureSourceBtn'))}">
-                              ${icons.folder()}<span>${esc(t('configureSourceBtn'))}</span>
+                              ${icons.folder()}<span class="kpi-full">${esc(t('configureSourceBtn'))}</span><span class="kpi-short">${esc(t('sourceShortBtn'))}</span>
                             </button>
                             ${
                               srcInfo.mode !== 'none'
                                 ? `<button type="button" class="btn sm" ${postActionAttr} ${postBusy ? 'disabled' : ''} title="${esc(t('postNow'))}">
-                                     ${postBusy ? icons.spinner() : icons.send()}<span>${esc(t('postNow'))}</span>
+                                     ${postBusy ? icons.spinner() : icons.send()}<span class="kpi-full">${esc(t('postNow'))}</span><span class="kpi-short">${esc(t('postNowShortBtn'))}</span>
                                    </button>`
                                 : ''
                             }
@@ -1333,7 +1333,7 @@ export function renderPageDrawer(drawer, driveInfo, driveFolders, uploadServers,
 }
 
 export function renderPostsView(state, lang, busyMap) {
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   const { pages } = state.dashboard;
   const f = state.postFilters || { status: '', pageId: '' };
   const syncingAll = busyMap.has('sync-all-posts');
@@ -1433,7 +1433,7 @@ export function renderPostsView(state, lang, busyMap) {
                           <div class="thumb tone-${thumbTone}">${icons.video()}</div>
                           <div class="min-w-0">
                             <b class="ltr">${esc(post.file_name || t('slotNoFileYet'))}${post.caption_number != null ? ` · #${post.caption_number}` : ''}</b>
-                            <span>${esc(post.error || post.caption_preview || t('waitingDriveShort'))}</span>
+                            <span class="${post.error ? 'has-err' : ''}">${esc(post.error || post.caption_preview || t('waitingDriveShort'))}</span>
                           </div>
                         </div>
                         <div class="t-cell">
@@ -1461,7 +1461,7 @@ export function renderPostsView(state, lang, busyMap) {
 }
 
 export function renderAccountsView(state, lang, busyMap) {
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   const addingManual = busyMap.has('manual-account');
   const disconnecting = busyMap.has('disconnect-google');
   const tokenMode = state.tokenMode === 'page' ? 'page' : 'user';
@@ -1504,11 +1504,11 @@ export function renderAccountsView(state, lang, busyMap) {
                 : ''
             }
           </div>
-          <div class="row-start">
+          <div class="row-start drv-acc-actions">
             ${
               driveMode === 'oauth'
                 ? `${renderStatusBadge('active', 'Connected')}
-                   <button type="button" class="btn sm danger" data-action="confirm-disconnect-google" ${disconnecting ? 'disabled' : ''}>
+                   <button type="button" class="btn sm danger" data-action="confirm-disconnect-google" ${disconnecting ? 'disabled' : ''} aria-label="${esc(t('deleteBtn'))}">
                      ${disconnecting ? icons.spinner() : icons.trash()}
                    </button>`
                 : driveMode === 'service_account'
@@ -2420,7 +2420,7 @@ export function renderRepostWizardModal(wiz, pages, lang, busyMap, isAdmin = fal
 
 export function renderRepostQueueModal(modal, lang, busyMap) {
   if (!modal || modal.type !== 'repostQueue') return '';
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   const items = modal.items || [];
 
   return `
@@ -2482,7 +2482,7 @@ export function renderRepostQueueModal(modal, lang, busyMap) {
 }
 
 export function renderLicensesView(state, lang, busyMap) {
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   const creating = busyMap.has('create-license');
 
@@ -2637,7 +2637,7 @@ export function renderLicensesView(state, lang, busyMap) {
 }
 
 export function renderLogsView(state, lang) {
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   const { pages } = state.dashboard;
   const f = state.eventFilters;
 
@@ -2704,7 +2704,7 @@ export function renderLogsView(state, lang) {
 }
 
 export function renderSettingsView(state, lang) {
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   const isAdmin = state.role === 'admin';
   const pagesCount = state.dashboard?.pages?.length || 0;
   const accountsCount = state.accounts?.length || 0;
@@ -2804,7 +2804,7 @@ export function renderSettingsView(state, lang) {
 
 export function renderMoreSheetModal(open, navOverflowItems, state, lang) {
   if (!open) return '';
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   const canInstall = !state.pwaInstalled && (Boolean(state.deferredInstallPrompt) || Boolean(state.isIosSafari));
 
   return `
@@ -2854,7 +2854,7 @@ export function renderMoreSheetModal(open, navOverflowItems, state, lang) {
 
 export function renderCommandPalette(palette, pages, globalPause, lang, isAdmin = false) {
   if (!palette?.open) return '';
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   const q = (palette.query || '').trim().toLowerCase();
 
   const actions = [
@@ -2925,7 +2925,7 @@ export function renderCommandPalette(palette, pages, globalPause, lang, isAdmin 
 
 export function renderConfirmModal(confirmState, lang) {
   if (!confirmState) return '';
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   return `
     <div class="modal-backdrop">
       <div class="modal-card stack" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
@@ -2945,7 +2945,7 @@ export function renderConfirmModal(confirmState, lang) {
 
 export function renderPickPagesModal(modal, lang) {
   if (!modal || modal.type !== 'pickPages') return '';
-  const t = (k) => translate(lang, k);
+  const t = (k, v) => translate(lang, k, v);
   return `
     <div class="modal-backdrop">
       <div class="modal-card stack" role="dialog" aria-modal="true" aria-labelledby="pickPagesTitle">
