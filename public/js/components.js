@@ -179,6 +179,11 @@ export function renderDashboardStats(pages, lang) {
 
   return `
     <section class="stats" aria-label="KPI Summary">
+      <article class="stat" style="--c:var(--bl)">
+        <div class="stat-lbl"><span>${esc(t('ccConnectedPagesStat'))}</span><i></i></div>
+        <strong class="ltr tabular" data-countup="${pages.length}">${pages.length}</strong>
+        <p>${esc(t('ccActivePausedCount', { active: activeCount, paused: pausedCount }))}</p>
+      </article>
       <article class="stat" style="--c:var(--gr)">
         <div class="stat-lbl"><span>${esc(t('statPostsToday'))}</span><i></i></div>
         <strong class="ltr tabular" data-countup="${postedToday}">${postedToday}</strong>
@@ -193,11 +198,6 @@ export function renderDashboardStats(pages, lang) {
         <div class="stat-lbl"><span>${esc(t('statFailed'))}</span><i></i></div>
         <strong class="ltr tabular" data-countup="${failCount}">${failCount}</strong>
         <p>${esc(failCount > 0 ? t('heroSystemAttention', { n: Math.max(attentionCount, failCount) }) : t('ccZeroErrors'))}</p>
-      </article>
-      <article class="stat" style="--c:var(--bl)">
-        <div class="stat-lbl"><span>${esc(t('ccConnectedPagesStat'))}</span><i></i></div>
-        <strong class="ltr tabular" data-countup="${pages.length}">${pages.length}</strong>
-        <p>${esc(t('ccActivePausedCount', { active: activeCount, paused: pausedCount }))}</p>
       </article>
     </section>
   `;

@@ -3898,3 +3898,27 @@ label, .field-wrap > label { font-size: 13.5px; font-weight: 650; }
   .tab { flex: 1; white-space: nowrap; }
   .login-card { padding: 26px 22px; }
 }
+
+/* Live animation panel — bigger, clearer, like a live download/upload */
+.flow-panel { overflow: hidden; }
+.flow-stage { min-height: 340px; padding: 10px 22px 4px; }
+.fn { border-radius: 14px; padding: 12px 14px; }
+.fn-tx b { font-size: 14px; }
+.fn-tx small { font-size: 12px; }
+.eng-core { width: 132px; height: 132px; }
+.eng-core b { font-size: 13px; }
+.eng-core small { font-size: 11.5px; }
+.flow-status { padding: 16px 22px; gap: 14px; font-size: 14px; }
+.fs-msg { font-size: 14px; }
+.pbar { height: 8px; border-radius: 999px; }
+.lang-toggle { flex-shrink: 0; }
+@media (max-width: 900px) {
+  .flow-stage { min-height: 300px; padding: 6px 12px 0; }
+  .fn { padding: 10px; }
+  .fn-tx b { font-size: 12.5px; }
+  .fn-tx small { font-size: 11px; }
+  .eng-core { width: 104px; height: 104px; }
+  .flow-status { padding: 14px 16px; flex-wrap: wrap; }
+  .lang-toggle { min-height: 40px; padding: 0 12px; }
+  .top-live span { display: none; }
+}

@@ -1003,6 +1003,7 @@ function renderDashboard() {
       ${globalPause ? `<div class="inline-alert inline-alert-danger">${icons.pause()}<strong>${esc(t('globalPauseActiveBanner'))}</strong></div>` : ''}
 
       ${renderDashboardStats(pages, state.lang)}
+      ${renderAutomationFlowPanel(pages, state.repostSources, globalPause, state.lang)}
 
       ${
         attentionPages.length > 0
@@ -1284,7 +1285,7 @@ function render() {
           <button type="button" id="themeToggleBtn" class="ico-btn" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
             ${isEffectiveDark() ? icons.sun() : icons.moon()}
           </button>
-          <button type="button" id="langToggleBtn" class="btn sm top-desktop-only">
+          <button type="button" id="langToggleBtn" class="btn sm lang-toggle">
             ${icons.globe()}<span>${esc(t('langToggle'))}</span>
           </button>
           <button type="button" id="logoutBtn" class="ico-btn top-desktop-only" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
