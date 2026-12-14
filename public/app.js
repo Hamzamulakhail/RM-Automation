@@ -997,20 +997,20 @@ function renderDashboard() {
 
       ${
         attentionPages.length > 0
-          ? `<section class="panel" aria-label="${esc(t('needsAttentionTitle'))}">
+          ? `<section class="panel attention-panel" aria-label="${esc(t('needsAttentionTitle'))}">
               <div class="ph">
                 <div class="row-start tone-rd">
                   ${icons.alertTriangle()}
                   <h2>${esc(t('needsAttentionTitle'))} (${attentionPages.length})</h2>
                 </div>
-                <span class="ml small-text muted">${esc(t('needsAttentionDesc'))}</span>
+                <span class="ml small-text muted attention-desc">${esc(t('needsAttentionDesc'))}</span>
               </div>
               <div class="flat-list no-outer-border">
                 ${attentionPages
                   .slice(0, 5)
                   .map(
                     (p) => `
-                  <div class="flat-row">
+                  <div class="flat-row attention-row">
                     <div class="min-w-0 flex-1">
                       <strong class="row-title">${esc(p.name)}</strong>
                       <div class="small-text muted">${esc(p.last_error || p.account_status)}</div>
