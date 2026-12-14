@@ -31,6 +31,37 @@ export const ACCENT_PRESETS = [
   { id: 'rose', c1: '#f43f5e', c2: '#ec4899' },
 ];
 
+// One workflow: a page gets its content from Drive, from Repost, or both.
+// The source is whatever is actually connected — a Repost-fed page must
+// never be told its folders are missing.
+export function pageContentSource(p) {
+  if (p.content_source) return p.content_source;
+  const drive = Boolean(p.captions_folder_id && p.media_folder_id);
+  const repost = Number(p.repost_source_count || 0) > 0;
+  return drive && repost ? 'both' : repost ? 'repost' : drive ? 'drive' : 'none';
+}
+
+export function renderContentSourceCell(p, lang) {
+  const t = (k) => translate(lang, k);
+  const source = pageContentSource(p);
+  if (source === 'none') {
+    return `<span class="sq" style="--c:var(--am)">${icons.alertTriangle()}</span>
+      <div class="min-w-0"><b>${esc(t('noSourceYet'))}</b><span>${esc(t('chooseSourceHint'))}</span></div>`;
+  }
+  const parts = [];
+  if (source === 'both') {
+    parts.push(`${t('sourceDrive')} + ${t('sourceRepost')}`);
+  } else if (source === 'drive') {
+    parts.push(`${t('sourceDrive')}: ${p.media_folder_name || 'Media'}`);
+  } else {
+    parts.push(`${t('sourceRepost')}: ${p.repost_source_names || ''}`.trim());
+  }
+  const icon = source === 'repost' ? icons.repeat() : icons.drive();
+  const tone = source === 'repost' ? 'var(--ac2)' : 'var(--bl)';
+  return `<span class="sq" style="--c:${tone}">${icon}</span>
+    <div class="min-w-0"><b>${esc(parts.join(' · '))}</b><span>${esc(p.last_error || formatTime12h(p.local_time || ''))}</span></div>`;
+}
+
 export function renderAvatar(name, pictureUrl = '', sizePx = 34, toneColor = 'var(--ac)') {
   return `
     <span class="lr-av" style="width:${sizePx}px;height:${sizePx}px;--c:${toneColor}">
@@ -131,6 +162,8 @@ export function renderDashboardStats(pages, lang) {
         earliestNext = { ms, local: p.next_planned.planned_local };
       }
     }
+    postedToday += Number(p.repost_posted_today || 0);
+    plannedToday += Number(p.repost_posted_today || 0);
     for (const s of p.today_slots || []) {
       plannedToday++;
       if (s.status === 'posted') postedToday++;
@@ -224,8 +257,9 @@ export function buildFlowModel(pages, repostSources, lang) {
 
   const visiblePages = sortedPages.slice(0, 4).map((p, idx) => {
     const todaySlots = p.today_slots || [];
-    const postedCnt = todaySlots.filter((s) => s.status === 'posted').length;
-    const totalCnt = todaySlots.length;
+    const postedCnt =
+      todaySlots.filter((s) => s.status === 'posted').length + Number(p.repost_posted_today || 0);
+    const totalCnt = todaySlots.length + Number(p.repost_posted_today || 0);
     return {
       key: `p${idx}`,
       pageId: p.id,
@@ -374,18 +408,15 @@ export function renderDashboardPagesList(pagesSlice, totalFiltered, pageNum, pag
         ${pagesSlice
           .map((p) => {
             const isPaused = p.status === 'paused';
-            const hasFolders = Boolean(p.captions_folder_id && p.media_folder_id);
             const todaySlots = p.today_slots || [];
-            const postedCnt = todaySlots.filter((s) => s.status === 'posted').length;
-            const totalCnt = todaySlots.length;
+            const postedCnt =
+              todaySlots.filter((s) => s.status === 'posted').length + Number(p.repost_posted_today || 0);
+            const totalCnt = todaySlots.length + Number(p.repost_posted_today || 0);
             const pct = totalCnt > 0 ? Math.min(100, Math.round((postedCnt / totalCnt) * 100)) : 0;
             const dotColor = p.status === 'needs_attention' ? 'var(--rd)' : p.status === 'paused' ? 'var(--am)' : 'var(--gr)';
             const nextText = p.next_planned
               ? formatTime12h(p.next_planned.planned_local)
               : t('noNextPlanned');
-            const folderLabel = hasFolders
-              ? `${p.media_folder_name || 'Media'}`
-              : t('folderNotSet');
             const postBusy = busyMap.has(`post:${p.id}`);
             const pauseBusy = busyMap.has(`pause:${p.id}`);
 
@@ -401,11 +432,7 @@ export function renderDashboardPagesList(pagesSlice, totalFiltered, pageNum, pag
                 </div>
                 <span class="lr-badge">${renderStatusBadge(p.status, t(`status_${p.status}`))}</span>
                 <div class="lr-cell lr-src">
-                  <span class="sq" style="--c:${hasFolders ? 'var(--bl)' : 'var(--am)'}">${icons.drive()}</span>
-                  <div class="min-w-0">
-                    <b>${esc(folderLabel)}</b>
-                    <span>${esc(p.last_error || formatTime12h(p.local_time))}</span>
-                  </div>
+                  ${renderContentSourceCell(p, lang)}
                 </div>
                 <div class="lr-cell lr-stat">
                   <b class="ltr tabular">${postedCnt} / ${totalCnt}</b>
@@ -508,15 +535,13 @@ export function renderPagesDirectory(allPages, filteredPages, pagesSlice, curPag
                 <div class="lst" id="pgList">
                   ${pagesSlice
                     .map((p) => {
-                      const hasFolders = Boolean(p.captions_folder_id && p.media_folder_id);
                       const todaySlots = p.today_slots || [];
-                      const postedCnt = todaySlots.filter((s) => s.status === 'posted').length;
-                      const totalCnt = todaySlots.length;
+                      const postedCnt =
+                        todaySlots.filter((s) => s.status === 'posted').length +
+                        Number(p.repost_posted_today || 0);
+                      const totalCnt = todaySlots.length + Number(p.repost_posted_today || 0);
                       const pct = totalCnt > 0 ? Math.min(100, Math.round((postedCnt / totalCnt) * 100)) : 0;
                       const dotColor = p.status === 'needs_attention' ? 'var(--rd)' : p.status === 'paused' ? 'var(--am)' : 'var(--gr)';
-                      const folderLabel = hasFolders
-                        ? `${p.captions_folder_name || 'Captions'} / ${p.media_folder_name || 'Media'}`
-                        : t('folderNotSet');
 
                       return `
                         <div class="lr" style="--c:${dotColor}" data-page-id="${p.id}">
@@ -530,11 +555,7 @@ export function renderPagesDirectory(allPages, filteredPages, pagesSlice, curPag
                           </div>
                           <span class="lr-badge">${renderStatusBadge(p.status, t(`status_${p.status}`))}</span>
                           <div class="lr-cell lr-src">
-                            <span class="sq" style="--c:${hasFolders ? 'var(--bl)' : 'var(--am)'}">${icons.folder()}</span>
-                            <div class="min-w-0">
-                              <b>${esc(folderLabel)}</b>
-                              <span class="ltr tabular">${(p.slots || []).length}× · ±${Number(p.jitter_minutes || 0)}m</span>
-                            </div>
+                            ${renderContentSourceCell(p, lang)}
                           </div>
                           <div class="lr-cell lr-stat">
                             <b class="ltr tabular">${postedCnt} / ${totalCnt}</b>
@@ -1753,9 +1774,6 @@ export function renderRepostView(state, lang, busyMap) {
           <span class="bdg p">${esc(t('ccRepostHeroBadge'))}</span>
           <h2>${esc(t('ccRepostHeroTitle'))}</h2>
           <p>${esc(t('ccRepostHeroDesc'))}</p>
-          <button type="button" class="btn acc" data-action="open-repost-wizard">
-            ${icons.repeat()}<span>${esc(t('ccNewRepostBtn'))}</span>
-          </button>
         </div>
         <div class="plt-grid">
           <div class="plt-chip" style="--c:#ef6b73">${icons.youtube()}YouTube</div>

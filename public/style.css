@@ -3458,9 +3458,9 @@ html[dir="rtl"] .rp-sub-bar {
 .w-100 { width: 100%; }
 
 /* ==========================================================================
-   Tablet Breakpoint (<= 1120px)
+   Tablet Breakpoint (<= 1024px)
    ========================================================================== */
-@media (max-width: 1120px) {
+@media (max-width: 1024px) {
   :root { --sw: 76px; }
   .brand-copy, .nav-sec, .nb em, .nb span, .nb .ldot, .nb-user-copy, .sb-collapse-btn {
     display: none;
@@ -3491,9 +3491,9 @@ html[dir="rtl"] .rp-sub-bar {
 }
 
 /* ==========================================================================
-   Mobile Breakpoint (<= 780px) — Keeps Flow HORIZONTAL (Left -> Engine -> Right)!
+   Mobile Breakpoint (<= 900px) — Keeps Flow HORIZONTAL (Left -> Engine -> Right)!
    ========================================================================== */
-@media (max-width: 780px) {
+@media (max-width: 900px) {
   body { font-size: 12px; }
   .app { display: block; }
   .sb {
@@ -3748,3 +3748,39 @@ html[dir="rtl"] .rp-sub-bar {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   Phase 1 (2026-12-14) — readability, touch targets, keyboard focus
+   ========================================================================== */
+:focus-visible {
+  outline: 2px solid var(--ac2);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@media (max-width: 900px) {
+  body { font-size: 13.5px; }
+  .vh p { font-size: 12px; }
+  .stat p { font-size: 11px; }
+  .fn-tx b { font-size: 11px; }
+  .fn-tx small { font-size: 10px; }
+  .eng-core b { font-size: 10px; }
+  .eng-core small { font-size: 9px; }
+  .flow-note { font-size: 11px; }
+  .mob-nav button { font-size: 10px; min-height: 52px; }
+  .btn { min-height: 42px; }
+  .btn.sm { min-height: 38px; }
+  .ico-btn { width: 40px; height: 40px; }
+  .tab, .filter-chip { min-height: 38px; }
+  .top { height: 62px; }
+  .lr-acts .btn, .lr-menu { min-width: 40px; min-height: 40px; }
+}
+
+@media (max-width: 420px) {
+  .fn-tx b { font-size: 10px; }
+  .eng-core b { font-size: 9px; }
+  .eng-core small { font-size: 8.5px; }
+  .mob-nav button { font-size: 9.5px; }
+}
+
+.lr-src b { unicode-bidi: plaintext; }

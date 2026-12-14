@@ -1279,16 +1279,16 @@ function render() {
             <i></i>
             <span>${esc(globalPaused ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
           </button>
-          <button type="button" id="refreshBtn" class="ico-btn topbar-desktop-only" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
+          <button type="button" id="refreshBtn" class="ico-btn top-desktop-only" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
             ${state.busy.has('refresh') ? icons.spinner() : icons.refresh()}
           </button>
           <button type="button" id="themeToggleBtn" class="ico-btn" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
             ${isEffectiveDark() ? icons.sun() : icons.moon()}
           </button>
-          <button type="button" id="langToggleBtn" class="btn sm topbar-desktop-only">
+          <button type="button" id="langToggleBtn" class="btn sm top-desktop-only">
             ${icons.globe()}<span>${esc(t('langToggle'))}</span>
           </button>
-          <button type="button" id="logoutBtn" class="ico-btn topbar-desktop-only" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
+          <button type="button" id="logoutBtn" class="ico-btn top-desktop-only" aria-label="${esc(t('logoutBtn'))}" title="${esc(t('logoutBtn'))}">
             ${icons.logout()}
           </button>
         </header>
@@ -1297,23 +1297,15 @@ function render() {
       </div>
 
       <nav class="mob-nav" aria-label="Mobile navigation">
-        <button type="button" class="${state.tab === 'dashboard' ? 'on' : ''}" data-tab="dashboard">
-          ${icons.dashboard()}<span>${esc(t('navDashboard'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'posts' ? 'on' : ''}" data-tab="posts">
-          ${icons.posts()}<span>${esc(t('navPosts'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'pages' ? 'on' : ''}" data-tab="pages">
-          ${icons.pages()}<span>${esc(t('navPages'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'accounts' ? 'on' : ''}" data-tab="accounts">
-          ${icons.drive()}<span>${esc(t('navAccounts'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'repost' ? 'on' : ''}" data-tab="repost">
-          ${icons.repeat()}<span>${esc(t('navRepost'))}</span>
-        </button>
-        <button type="button" class="${state.tab === 'settings' ? 'on' : ''}" data-tab="settings">
-          ${icons.settings()}<span>${esc(t('navSettings'))}</span>
+        ${workspaceNav
+          .map(
+            (n) => `<button type="button" class="${state.tab === n.id ? 'on' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}">
+          ${n.icon}<span>${esc(n.label)}</span>
+        </button>`
+          )
+          .join('')}
+        <button type="button" class="${systemNav.some((n) => n.id === state.tab) ? 'on' : ''}" id="mobMoreBtn" aria-label="${esc(t('navMore'))}">
+          ${icons.menu()}<span>${esc(t('navMore'))}</span>
         </button>
       </nav>
     </div>
@@ -1408,6 +1400,10 @@ function bindEvents() {
     render();
   });
 
+  document.getElementById('mobMoreBtn')?.addEventListener('click', () => {
+    state.mobileSidebarOpen = true;
+    document.body.classList.add('sb-open');
+  });
   document.getElementById('menuBtn')?.addEventListener('click', () => {
     state.mobileSidebarOpen = !state.mobileSidebarOpen;
     document.body.classList.toggle('sb-open', state.mobileSidebarOpen);
