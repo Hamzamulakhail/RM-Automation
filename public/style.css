@@ -3922,3 +3922,11 @@ label, .field-wrap > label { font-size: 13.5px; font-weight: 650; }
   .lang-toggle { min-height: 40px; padding: 0 12px; }
   .top-live span { display: none; }
 }
+
+/* Mobile page cards: names must not truncate to "Cozy D..." */
+@media (max-width: 900px) {
+  .lr-id { min-width: 0; flex: 1; }
+  .lr-id b, .lr-id span { white-space: normal; overflow: visible; text-overflow: clip; }
+  .lr-src b { white-space: normal; }
+  .mob-nav button span { font-size: 10.5px; line-height: 1.25; }
+}

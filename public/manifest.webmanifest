@@ -1,0 +1,17 @@
+{
+  "name": "RM Automation",
+  "short_name": "RM Automation",
+  "description": "Automated Google Drive & Auto-Repost publishing to Facebook Pages.",
+  "lang": "ps",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0c11",
+  "theme_color": "#0a0c11",
+  "icons": [
+    { "src": "/assets/logo.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/assets/logo.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

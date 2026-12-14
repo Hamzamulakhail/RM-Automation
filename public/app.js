@@ -971,34 +971,14 @@ function getFilteredPages() {
 }
 
 function renderDashboard() {
-  const { globalPause, ownerGlobalPause, pages, accounts } = state.dashboard;
-  const isAdmin = state.role === 'admin';
+  // Dashboard is only: 4 numbers + live animation. Pages live in their tab.
+  const { globalPause, ownerGlobalPause, pages } = state.dashboard;
   const attentionPages = pages.filter(
     (p) => p.status === 'needs_attention' || p.account_status === 'needs_attention'
   );
-  const filteredPages = getFilteredPages();
-  const pageSize = 15;
-  const totalPages = Math.max(1, Math.ceil(filteredPages.length / pageSize));
-  const curPage = Math.max(1, Math.min(state.dashPageNum || 1, totalPages));
-  const pageSlice = filteredPages.slice((curPage - 1) * pageSize, curPage * pageSize);
-  const syncingAll = state.busy.has('sync-all-posts');
 
   return `
     <div class="stack view-enter">
-      <div class="vh">
-        <div>
-          <h1>${esc(t('ccOverviewTitle'))}</h1>
-          <p>${esc(t('ccOverviewSub'))}</p>
-        </div>
-        <div class="vh-r">
-          <span class="bdg ${globalPause ? 'r' : 'g'}">${esc(globalPause ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
-          <button type="button" id="syncAllPostsBtn" class="btn acc" ${syncingAll ? 'disabled' : ''}>
-            ${syncingAll ? icons.spinner() : icons.refresh()}
-            <span>${esc(t('syncAllDriveBtn'))}</span>
-          </button>
-        </div>
-      </div>
-
       ${ownerGlobalPause ? `<div class="inline-alert inline-alert-warn">${icons.alertTriangle()}<strong>${esc(t('ownerPauseNoticeBanner'))}</strong></div>` : ''}
       ${globalPause ? `<div class="inline-alert inline-alert-danger">${icons.pause()}<strong>${esc(t('globalPauseActiveBanner'))}</strong></div>` : ''}
 
@@ -1013,7 +993,6 @@ function renderDashboard() {
                   ${icons.alertTriangle()}
                   <h2>${esc(t('needsAttentionTitle'))} (${attentionPages.length})</h2>
                 </div>
-                <span class="ml small-text muted">${esc(t('needsAttentionDesc'))}</span>
               </div>
               <div class="flat-list" style="border:0;border-radius:0">
                 ${attentionPages
@@ -1022,7 +1001,7 @@ function renderDashboard() {
                     (p) => `
                   <div class="flat-row">
                     <div class="min-w-0">
-                      <strong style="font-size:12.5px">${esc(p.name)}</strong>
+                      <strong>${esc(p.name)}</strong>
                       <div class="small-text muted">${esc(p.last_error || p.account_status)}</div>
                     </div>
                     <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="history">${esc(t('detailsBtn'))}</button>
@@ -1032,59 +1011,6 @@ function renderDashboard() {
               </div>
             </section>`
           : ''
-      }
-
-      ${
-        pages.length === 0
-          ? `<div class="panel empty-state">
-              ${illustrations.noPages()}
-              <h3>${esc(t('noPagesYet'))}</h3>
-              <p class="muted" style="max-width:440px">${esc(t('noPagesHint'))}</p>
-              <button type="button" class="btn acc" id="emptyGoAccountsBtn">${icons.accounts()}<span>${esc(t('goToAccountsCta'))}</span></button>
-            </div>`
-          : `
-        <div class="tb">
-          <div class="srch">
-            ${icons.search()}
-            <input id="dashSearchInput" type="search" placeholder="${esc(t('searchPagesPlaceholder'))}" value="${esc(state.dashFilters.search)}" />
-          </div>
-          <select id="dashFilterAccount" class="select posts-page-filter" data-search="1" aria-label="${esc(t('accountLabel'))}">
-            <option value="" data-icon="accounts">${esc(t('filterAllAccounts'))}</option>
-            ${accounts.map((a) => `<option value="${a.id}" data-icon="accounts" ${state.dashFilters.accountId === String(a.id) ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}
-          </select>
-          <select id="dashSortSelect" class="select posts-page-filter" aria-label="${esc(t('sortLabel'))}">
-            <option value="next" data-icon="clock" ${state.dashFilters.sort === 'next' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortNext'))}</option>
-            <option value="name" data-icon="pages" ${state.dashFilters.sort === 'name' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortName'))}</option>
-            <option value="status" data-icon="zap" ${state.dashFilters.sort === 'status' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortStatus'))}</option>
-            <option value="posted" data-icon="flame" ${state.dashFilters.sort === 'posted' ? 'selected' : ''}>${esc(t('sortLabel'))}: ${esc(t('sortPosted'))}</option>
-          </select>
-          <div class="tabs" role="group" aria-label="${esc(t('pageStatusLabel'))}">
-            ${[
-              { v: '', lbl: t('ccTabAll') },
-              { v: 'active', lbl: t('status_active') },
-              { v: 'paused', lbl: t('status_paused') },
-              { v: 'needs_attention', lbl: t('ccTabAttention') },
-            ]
-              .map(
-                (chip) => `
-              <button type="button" class="tab ${state.dashFilters.status === chip.v ? 'on' : ''}" data-action="set-status-chip" data-val="${chip.v}">
-                ${esc(chip.lbl)}
-              </button>`
-              )
-              .join('')}
-          </div>
-        </div>
-
-        ${
-          filteredPages.length === 0
-            ? `<div class="panel empty-state">
-                ${illustrations.noSearch()}
-                <p class="muted">${esc(t('noFilterMatches'))}</p>
-                <button type="button" class="btn sm" id="clearDashFiltersBtn">${esc(t('clearFiltersBtn'))}</button>
-              </div>`
-            : renderDashboardPagesList(pageSlice, filteredPages.length, curPage, pageSize, state.lang, state.busy, isAdmin)
-        }
-      `
       }
     </div>
   `;
@@ -2854,6 +2780,9 @@ async function init() {
   }
 
   render();
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
 }
 
 let desktopOAuthPending = false;
