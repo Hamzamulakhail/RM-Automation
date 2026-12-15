@@ -32,6 +32,11 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Setup Deno for yt-dlp YouTube solver
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
       - name: Install yt-dlp and ffmpeg
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then

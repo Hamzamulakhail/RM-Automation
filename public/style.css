@@ -2289,6 +2289,11 @@ textarea.input, textarea.field-input {
   min-width: 0;
 }
 
+.flat-row-main {
+  flex: 1 1 240px;
+  min-width: 220px;
+}
+
 .flat-row-status {
   display: flex;
   align-items: center;
@@ -2307,6 +2312,18 @@ textarea.input, textarea.field-input {
   overflow: hidden;
   text-overflow: ellipsis;
   display: block;
+}
+
+.flat-row-main .small-text:not(.field-error) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flat-row-main .field-error {
+  white-space: normal;
+  word-break: break-word;
+  margin-top: 3px;
 }
 
 .flat-row-actions,
@@ -3350,6 +3367,72 @@ textarea.input, textarea.field-input {
 }
 
 /* ==========================================================================
+   Compact Desktop / Laptop / Mobile-Desktop-Site Breakpoint (<= 1360px)
+   Prevents 8+ action/status controls from crushing row metadata into a
+   narrow vertical column while preserving zero horizontal scroll.
+   ========================================================================== */
+@media (max-width: 1360px) {
+  .flat-list {
+    overflow-x: hidden;
+    width: 100%;
+  }
+
+  .flat-row:has(> .flat-row-header),
+  .page-row,
+  .rp-row,
+  [data-account-id].flat-row,
+  [data-server-id].flat-row {
+    padding: 13px 15px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    min-height: auto;
+    min-width: 0;
+  }
+
+  .flat-row-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .flat-row:has(> .flat-row-header) .flat-row-main,
+  .page-row .flat-row-main,
+  .rp-row .flat-row-main,
+  [data-account-id].flat-row .flat-row-main,
+  [data-server-id].flat-row .flat-row-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .flat-row-main .small-text:not(.field-error) {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    line-height: 1.45;
+  }
+
+  .flat-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    width: 100%;
+    padding-top: 9px;
+    border-top: 1px dashed var(--ln);
+    margin-inline-start: 0;
+  }
+
+  .flat-row-actions .btn.sm.danger {
+    margin-inline-start: auto;
+  }
+}
+
+/* ==========================================================================
    Tablet Breakpoint (<= 1024px)
    ========================================================================== */
 
@@ -3507,25 +3590,26 @@ textarea.input, textarea.field-input {
   }
 
   .flat-row {
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 9px;
+    padding: 11px 12px;
+    gap: 8px;
     min-height: auto;
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
+    flex-wrap: wrap;
   }
 
-  /* Line 1: Header (Left: Avatar + Title/Subtitle, Right: Status + Switch) */
+  .flat-row:has(> .flat-row-header),
+  .page-row,
+  .rp-row,
+  [data-account-id].flat-row,
+  [data-server-id].flat-row {
+    padding: 12px;
+    gap: 9px;
+  }
+
   .flat-row-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: 10px;
-    width: 100%;
-    min-width: 0;
   }
 
   .flat-row-main,
@@ -3535,7 +3619,7 @@ textarea.input, textarea.field-input {
     align-items: center;
     gap: 10px;
     min-width: 0;
-    flex: 1 1 auto;
+    flex: 1 1 180px;
     overflow: hidden;
   }
 
@@ -3555,11 +3639,9 @@ textarea.input, textarea.field-input {
     margin-inline-start: auto;
   }
 
-  /* Line 2: Action Buttons Bar (Sleek, touch-friendly, wraps if needed, zero horizontal scroll) */
+  /* Line 2: Action Buttons Bar (Sleek, touch-friendly, wraps cleanly, zero horizontal scroll) */
   .flat-row-actions,
-  .flat-row .row-actions,
-  .flat-row > :last-child:not(.flat-row-header):not(.flat-row-main),
-  .flat-row > .row-start:last-child {
+  .flat-row .row-actions {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -3585,6 +3667,7 @@ textarea.input, textarea.field-input {
   .flat-row-actions .ico-btn,
   .flat-row .row-actions .ico-btn {
     flex: 0 0 auto;
+    margin-inline-start: 0;
     min-width: 40px;
     min-height: 40px;
     padding: 0;

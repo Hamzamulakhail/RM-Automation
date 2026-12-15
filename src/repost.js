@@ -622,6 +622,12 @@ export async function upsertRepostQueueItems(env, source, listData, { isInstantP
          WHERE id = ?`
       ).bind(nowIso, nowIso, nowIso, source.id)
     );
+  } else if (isInstantPoll) {
+    stmts.push(
+      env.DB.prepare(
+        `UPDATE repost_sources SET last_checked_at = ?, updated_at = ? WHERE id = ?`
+      ).bind(nowIso, nowIso, source.id)
+    );
   } else {
     stmts.push(
       env.DB.prepare(

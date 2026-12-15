@@ -523,10 +523,15 @@ async function loadEvents() {
 function scheduleRepostCloudRefresh() {
   if (repostCloudRefreshTimer) clearTimeout(repostCloudRefreshTimer);
   repostCloudRefreshTimer = setTimeout(() => {
-    repostCloudRefreshTimer = null;
-    if (state.authenticated && (state.tab === 'repost' || state.tab === 'dashboard')) {
+    if (state.authenticated && (state.tab === 'repost' || state.tab === 'dashboard' || state.tab === 'pages')) {
       loadRepostSources().then(() => render()).catch(() => {});
     }
+    repostCloudRefreshTimer = setTimeout(() => {
+      repostCloudRefreshTimer = null;
+      if (state.authenticated && (state.tab === 'repost' || state.tab === 'dashboard' || state.tab === 'pages')) {
+        loadAllData().then(() => render()).catch(() => {});
+      }
+    }, 30000);
   }, 25000);
 }
 
@@ -1959,6 +1964,8 @@ function bindEvents() {
               } else {
                 showToast(res.status === 'posted' ? `${t('slot_posted')} (${res.title || ''})` : res.error || res.status);
               }
+            } catch (err) {
+              showToast(err.message);
             } finally {
               state.busy.delete(`repost-post:${id}`);
               render();
@@ -2116,6 +2123,8 @@ function bindEvents() {
               const res = await api(`/api/pages/${id}/post-now`, { method: 'POST', body: '{}' });
               await loadAllData();
               showToast(res.status === 'posted' ? `${t('slot_posted')} (${res.fileName})` : res.error || res.status);
+            } catch (err) {
+              showToast(err.message);
             } finally {
               state.busy.delete(`post:${id}`);
               render();

@@ -104,17 +104,122 @@ export function normalizeListTargetUrl(rawUrl, { platform = 'auto', onlyShorts =
   return { normalizedUrl: parsed.toString(), isYouTube, isTikTokUser };
 }
 
-export async function runYtDlp(args, { timeoutMs = 120_000, maxBuffer = 25 * 1024 * 1024 } = {}) {
-  const cookiesPath = await getCookiesFilePath().catch(() => '');
+export function isYouTubeUrl(rawUrl) {
+  return /(?:^|\.)(?:youtube\.com|youtu\.be)$/i.test((() => {
+    try {
+      return new URL(String(rawUrl || '')).hostname;
+    } catch {
+      return '';
+    }
+  })());
+}
+
+function formatYtDlpError(err) {
+  const stderr = String(err?.stderr || '').trim();
+  const lines = stderr
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const errorLines = lines.filter((l) => /^ERROR:/i.test(l));
+  const detail = errorLines.length
+    ? errorLines[errorLines.length - 1]
+    : lines.length
+      ? lines[lines.length - 1]
+      : String(err?.message || 'yt-dlp failed');
+  const clean = new Error(detail.slice(0, 600));
+  clean.stderr = stderr;
+  clean.code = err?.code;
+  return clean;
+}
+
+export async function runYtDlp(
+  args,
+  {
+    timeoutMs = 120_000,
+    maxBuffer = 25 * 1024 * 1024,
+    includeCookies = true,
+    playerClient = '',
+    forceIpv4 = false,
+    jsRuntime = true,
+  } = {}
+) {
+  const cookiesPath = includeCookies ? await getCookiesFilePath().catch(() => '') : '';
   const finalArgs = ['--no-warnings'];
+  if (jsRuntime) {
+    finalArgs.push('--js-runtimes', 'deno', '--js-runtimes', 'node', '--remote-components', 'ejs:github');
+  }
+  if (forceIpv4) {
+    finalArgs.push('-4');
+  }
   if (cookiesPath) finalArgs.push('--cookies', cookiesPath);
+  if (playerClient) {
+    finalArgs.push('--extractor-args', `youtube:player_client=${playerClient}`);
+  }
   finalArgs.push(...args);
 
-  return execFileAsync('yt-dlp', finalArgs, {
-    shell: false,
-    timeout: timeoutMs,
-    maxBuffer,
-  });
+  try {
+    return await execFileAsync('yt-dlp', finalArgs, {
+      shell: false,
+      timeout: timeoutMs,
+      maxBuffer,
+    });
+  } catch (err) {
+    const stderr = String(err?.stderr || '');
+    if (jsRuntime && /no such option:\s*--(?:js-runtimes|remote-components)/i.test(stderr)) {
+      return runYtDlp(args, {
+        timeoutMs,
+        maxBuffer,
+        includeCookies,
+        playerClient,
+        forceIpv4,
+        jsRuntime: false,
+      });
+    }
+    throw formatYtDlpError(err);
+  }
+}
+
+export async function runYouTubeYtDlpWithFallback(args, sourceUrl, opts = {}) {
+  if (!isYouTubeUrl(sourceUrl)) {
+    const res = await runYtDlp(args, opts);
+    return { ...res, strategy: null };
+  }
+
+  const strategies = opts.preferredStrategy
+    ? [
+        opts.preferredStrategy,
+        { playerClient: 'android_vr', includeCookies: false, forceIpv4: true },
+        { playerClient: 'tv,web_safari', includeCookies: true, forceIpv4: true },
+        { playerClient: 'mweb,ios', includeCookies: false, forceIpv4: true },
+        { playerClient: '', includeCookies: false, forceIpv4: true },
+      ]
+    : [
+        { playerClient: '', includeCookies: true, forceIpv4: true },
+        { playerClient: 'android_vr', includeCookies: false, forceIpv4: true },
+        { playerClient: 'tv,web_safari', includeCookies: true, forceIpv4: true },
+        { playerClient: 'mweb,ios', includeCookies: false, forceIpv4: true },
+        { playerClient: '', includeCookies: false, forceIpv4: true },
+      ];
+
+  const seen = new Set();
+  let lastErr = null;
+  for (const strat of strategies) {
+    const key = `${strat.playerClient}|${strat.includeCookies ? 1 : 0}|${strat.forceIpv4 ? 1 : 0}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    try {
+      const res = await runYtDlp(args, {
+        ...opts,
+        playerClient: strat.playerClient,
+        includeCookies: strat.includeCookies,
+        forceIpv4: strat.forceIpv4,
+      });
+      return { ...res, strategy: strat };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('YouTube yt-dlp extraction failed.');
 }
 
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif', 'bmp']);
@@ -382,21 +487,70 @@ export async function verifyVideoHasStream(fullPath) {
   try {
     const { stdout } = await execFileAsync(
       'ffprobe',
-      ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_type,width,height', '-of', 'json', fullPath],
+      ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height', '-of', 'json', fullPath],
       { shell: false, timeout: 15_000 }
     );
     const parsed = JSON.parse(stdout || '{}');
     const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
-    const hasVideo = streams.some(
+    const videoStream = streams.find(
       (s) => s && s.codec_type === 'video' && (Number(s.width || 0) > 0 || Number(s.height || 0) > 0)
     );
-    return { hasVideo, ffprobeChecked: true };
+    const audioStream = streams.find((s) => s && s.codec_type === 'audio');
+    return {
+      hasVideo: Boolean(videoStream),
+      videoCodec: String(videoStream?.codec_name || '').toLowerCase(),
+      audioCodec: String(audioStream?.codec_name || '').toLowerCase(),
+      ffprobeChecked: true,
+    };
   } catch (err) {
     if (err?.code === 'ENOENT') {
-      return { hasVideo: true, ffprobeChecked: false };
+      return { hasVideo: true, videoCodec: '', audioCodec: '', ffprobeChecked: false };
     }
-    return { hasVideo: false, ffprobeChecked: true };
+    return { hasVideo: false, videoCodec: '', audioCodec: '', ffprobeChecked: true };
   }
+}
+
+async function ensureFacebookCompatibleMp4(fullPath, tmpDir, probe) {
+  const ext = path.extname(fullPath).toLowerCase();
+  const vCodec = String(probe?.videoCodec || '').toLowerCase();
+  const aCodec = String(probe?.audioCodec || '').toLowerCase();
+  const videoOk = !vCodec || vCodec === 'h264';
+  const audioOk = !aCodec || aCodec === 'aac' || aCodec === 'mp3';
+  if (ext === '.mp4' && videoOk && audioOk) {
+    return fullPath;
+  }
+
+  const transcodedPath = path.join(tmpDir, 'fb_ready.mp4');
+  try {
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-loglevel',
+        'error',
+        '-i',
+        fullPath,
+        '-c:v',
+        videoOk ? 'copy' : 'libx264',
+        ...(videoOk ? [] : ['-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p']),
+        '-c:a',
+        audioOk ? 'copy' : 'aac',
+        ...(audioOk ? [] : ['-b:a', '128k']),
+        '-movflags',
+        '+faststart',
+        transcodedPath,
+      ],
+      { shell: false, timeout: 120_000 }
+    );
+    const st = await fsp.stat(transcodedPath);
+    if (st.size > 0 && st.size <= MAX_DOWNLOAD_BYTES) {
+      await fsp.rm(fullPath, { force: true }).catch(() => {});
+      return transcodedPath;
+    }
+  } catch {
+    // Keep original file if ffmpeg transcode fails or exceeds limit
+  }
+  return fullPath;
 }
 
 export function filterItemsByMediaMode(items, mediaMode = 'auto') {
@@ -505,14 +659,16 @@ export async function fetchVideoList({
   let stdout = '';
   let initialErr = null;
   try {
-    const res = await runYtDlp(args, { timeoutMs: 75_000 });
+    const res = isYouTube
+      ? await runYouTubeYtDlpWithFallback(args, normalizedUrl, { timeoutMs: 75_000 })
+      : await runYtDlp(args, { timeoutMs: 75_000 });
     stdout = res.stdout;
   } catch (firstErr) {
     initialErr = firstErr;
     if (isYouTube && normalizedUrl.endsWith('/shorts') && !onlyShorts) {
       const fallbackUrl = normalizedUrl.replace(/\/shorts$/, '/videos');
       const fallbackArgs = [...args.slice(0, -1), fallbackUrl];
-      const res = await runYtDlp(fallbackArgs, { timeoutMs: 75_000 });
+      const res = await runYouTubeYtDlpWithFallback(fallbackArgs, fallbackUrl, { timeoutMs: 75_000 });
       stdout = res.stdout;
       initialErr = null;
     } else if (!isTikTokUser) {
@@ -636,9 +792,11 @@ export async function downloadVideoToTemp({
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rmrepost-'));
   try {
     let meta = {};
+    let preferredStrategy = null;
     try {
       const metaArgs = ['--dump-single-json', '--no-playlist', sourceUrl];
-      const metaOut = await runYtDlp(metaArgs, { timeoutMs: 45_000 });
+      const metaOut = await runYouTubeYtDlpWithFallback(metaArgs, sourceUrl, { timeoutMs: 45_000 });
+      preferredStrategy = metaOut.strategy || null;
       meta = JSON.parse(metaOut.stdout || '{}');
     } catch (metaErr) {
       if (!isTikTokPhotoUrl(sourceUrl) && expectedKind !== 'photo') {
@@ -727,9 +885,9 @@ export async function downloadVideoToTemp({
     const dlArgs = [
       '--no-playlist',
       '-S',
-      'vcodec:h264,res:1080,ext:mp4:m4a',
+      'vcodec:h264,acodec:aac,res:1080,ext:mp4:m4a',
       '--format',
-      'bv*[ext=mp4][filesize<90M]+ba[ext=m4a]/b[ext=mp4][filesize<90M]/bv*+ba/b',
+      'bv*[ext=mp4][filesize<90M]+ba[ext=m4a]/b[ext=mp4][filesize<90M]/bv*[filesize<90M]+ba/b[filesize<90M]/bv*+ba/b',
       '--merge-output-format',
       'mp4',
       '--max-filesize',
@@ -740,7 +898,10 @@ export async function downloadVideoToTemp({
     ];
 
     try {
-      await runYtDlp(dlArgs, { timeoutMs: 180_000 });
+      await runYouTubeYtDlpWithFallback(dlArgs, sourceUrl, {
+        timeoutMs: 180_000,
+        preferredStrategy,
+      });
     } catch (dlErr) {
       if (safeMediaMode !== 'video_only') {
         const fallbackPhotos = await fetchTikTokPhotoUrls(sourceUrl).catch(() => []);
@@ -759,8 +920,8 @@ export async function downloadVideoToTemp({
       throw err;
     }
 
-    const fullPath = path.join(tmpDir, mp4File);
-    const stat = await fsp.stat(fullPath);
+    let fullPath = path.join(tmpDir, mp4File);
+    let stat = await fsp.stat(fullPath);
     if (stat.size <= 0 || stat.size > MAX_DOWNLOAD_BYTES) {
       const err = new Error(`Downloaded file size (${Math.round(stat.size / (1024 * 1024))}MB) exceeds limit.`);
       err.statusCode = 413;
@@ -786,11 +947,16 @@ export async function downloadVideoToTemp({
       throw err;
     }
 
+    if (isYouTubeUrl(sourceUrl)) {
+      fullPath = await ensureFacebookCompatibleMp4(fullPath, tmpDir, probe);
+      stat = await fsp.stat(fullPath);
+    }
+
     return {
       tmpDir,
       kind: 'video',
       fullPath,
-      filename: mp4File,
+      filename: path.basename(fullPath),
       mimeType: 'video/mp4',
       size: stat.size,
       duration,
