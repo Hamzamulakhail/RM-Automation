@@ -2267,7 +2267,6 @@ textarea.input, textarea.field-input {
   border-bottom: 1px solid var(--ln);
   min-height: 58px;
   width: 100%;
-  min-width: max-content;
   box-sizing: border-box;
   transition: background 0.15s;
 }
@@ -2275,15 +2274,28 @@ textarea.input, textarea.field-input {
 .flat-row:last-child { border-bottom: 0; }
 .flat-row:hover { background: var(--card2); }
 
+.flat-row-header {
+  display: contents; /* On desktop, children sit directly in the flat-row flex line */
+}
+
 .flat-row-main,
-.flat-row > :first-child,
+.flat-row > :first-child:not(.flat-row-header),
 .flat-row > .row-start:first-child {
   display: flex;
   align-items: center;
   gap: 12px;
   flex-wrap: nowrap;
-  flex: 0 0 auto !important;
-  min-width: 220px !important;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.flat-row-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  margin-inline-start: auto;
 }
 
 .flat-row-main .row-title,
@@ -2299,14 +2311,13 @@ textarea.input, textarea.field-input {
 
 .flat-row-actions,
 .flat-row .row-actions,
-.flat-row > :last-child:not(:first-child),
+.flat-row > :last-child:not(.flat-row-header):not(.flat-row-main),
 .flat-row > .row-start:last-child {
   display: flex;
   align-items: center;
   gap: 7px;
   flex-wrap: nowrap;
   flex-shrink: 0;
-  margin-inline-start: auto;
 }
 
 .flat-row-col {
@@ -3489,43 +3500,96 @@ textarea.input, textarea.field-input {
   }
   .drv-card { padding: 12px; gap: 8px; }
 
-  /* Universal Single-Line Row on Mobile (Pages, Repost, Accounts) */
+  /* Universal Responsive 2-Line Row on Mobile (Pages, Repost, Accounts, Servers) — ZERO horizontal scroll */
+  .flat-list {
+    overflow-x: hidden !important;
+    width: 100%;
+  }
+
   .flat-row {
-    padding: 10px 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 9px;
+    min-height: auto;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  /* Line 1: Header (Left: Avatar + Title/Subtitle, Right: Status + Switch) */
+  .flat-row-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    flex-wrap: nowrap;
-    min-height: 54px;
+    gap: 10px;
     width: 100%;
-    min-width: max-content;
-    box-sizing: border-box;
+    min-width: 0;
   }
+
   .flat-row-main,
-  .flat-row > :first-child,
+  .flat-row > :first-child:not(.flat-row-header),
   .flat-row > .row-start:first-child {
     display: flex;
     align-items: center;
     gap: 10px;
-    flex-wrap: nowrap;
-    flex: 0 0 auto !important;
-    min-width: 200px !important;
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
   }
+
   .flat-row-main .row-title,
   .flat-row .row-title {
-    max-width: 240px;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
+
+  .flat-row-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    margin-inline-start: auto;
+  }
+
+  /* Line 2: Action Buttons Bar (Sleek, touch-friendly, wraps if needed, zero horizontal scroll) */
   .flat-row-actions,
   .flat-row .row-actions,
-  .flat-row > :last-child:not(:first-child),
+  .flat-row > :last-child:not(.flat-row-header):not(.flat-row-main),
   .flat-row > .row-start:last-child {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: nowrap;
-    flex-shrink: 0;
-    margin-inline-start: auto;
+    flex-wrap: wrap;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px dashed var(--ln);
+    margin-inline-start: 0;
+  }
+
+  .flat-row-actions .btn.sm,
+  .flat-row .row-actions .btn.sm {
+    flex: 1 1 auto;
+    justify-content: center;
+    font-size: 13px;
+    min-height: 40px;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .flat-row-actions .btn.sm.danger,
+  .flat-row .row-actions .btn.sm.danger,
+  .flat-row-actions .ico-btn,
+  .flat-row .row-actions .ico-btn {
+    flex: 0 0 auto;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+    display: grid;
+    place-items: center;
   }
 
   /* 44px minimum touch targets on mobile */

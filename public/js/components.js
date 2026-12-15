@@ -639,28 +639,33 @@ export function renderPagesDirectory(
 
                       return `
                         <div class="flat-row page-row tone-${dotTone}" data-page-id="${p.id}">
-                          <div class="flat-row-main">
-                            ${renderAvatar(p.name, p.picture_url, 'md', dotTone)}
-                            <div class="min-w-0 flex-1">
-                              <strong class="row-title">${esc(p.name)}</strong>
-                              <div class="muted small-text ltr tabular">
-                                <span>${esc(p.account_name)}</span> · <span>${esc(p.timezone)}</span> · <span class="tone-${esc(srcInfo.tone)}"><strong>${esc(srcInfo.chipText)}</strong></span> · <span>${metrics.posted}/${metrics.total} ${esc(t('kpiPostedShort'))}</span> · <span>${esc(nextLabel)}</span>
+                          <div class="flat-row-header">
+                            <div class="flat-row-main">
+                              ${renderAvatar(p.name, p.picture_url, 'md', dotTone)}
+                              <div class="min-w-0 flex-1">
+                                <strong class="row-title">${esc(p.name)}</strong>
+                                <div class="muted small-text ltr tabular">
+                                  <span>${esc(p.account_name)}</span> · <span>${esc(p.timezone)}</span> · <span class="tone-${esc(srcInfo.tone)}"><strong>${esc(srcInfo.chipText)}</strong></span> · <span>${metrics.posted}/${metrics.total} ${esc(t('kpiPostedShort'))}</span> · <span>${esc(nextLabel)}</span>
+                                </div>
+                                ${activeError ? `<div class="field-error small-text">${esc(activeError)}</div>` : ''}
                               </div>
-                              ${activeError ? `<div class="field-error small-text">${esc(activeError)}</div>` : ''}
+                            </div>
+
+                            <div class="flat-row-status">
+                              ${renderStatusBadge(metrics.attention ? 'needs_attention' : p.status, t(`status_${metrics.attention ? 'needs_attention' : p.status}`))}
+                              <button
+                                type="button"
+                                class="sw ${isPaused ? '' : 'on'}"
+                                data-action="toggle-pause"
+                                data-id="${p.id}"
+                                data-paused="${isPaused ? '1' : '0'}"
+                                aria-label="${esc(isPaused ? t('resumePage') : t('pausePage'))}"
+                                ${pauseBusy ? 'disabled' : ''}
+                              ></button>
                             </div>
                           </div>
 
-                          <div class="row-start row-actions">
-                            ${renderStatusBadge(metrics.attention ? 'needs_attention' : p.status, t(`status_${metrics.attention ? 'needs_attention' : p.status}`))}
-                            <button
-                              type="button"
-                              class="sw ${isPaused ? '' : 'on'}"
-                              data-action="toggle-pause"
-                              data-id="${p.id}"
-                              data-paused="${isPaused ? '1' : '0'}"
-                              aria-label="${esc(isPaused ? t('resumePage') : t('pausePage'))}"
-                              ${pauseBusy ? 'disabled' : ''}
-                            ></button>
+                          <div class="flat-row-actions">
                             <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule" title="${esc(t('drawerTabSchedule'))}">
                               ${icons.sliders()}<span>${esc(t('drawerTabSchedule'))}</span>
                             </button>
@@ -1557,18 +1562,23 @@ export function renderAccountsView(state, lang, busyMap) {
                     const isPageDirect = a.token_kind === 'page_direct';
                     return `
                   <div class="flat-row" data-account-id="${a.id}">
-                    <div class="flat-row-main">
-                      ${renderAvatar(a.name, '', 'md', a.status === 'active' ? 'gr' : 'rd')}
-                      <div class="min-w-0 flex-1">
-                        <strong class="row-title">${esc(a.name)}</strong>
-                        <div class="muted small-text ltr tabular">
-                          ${esc(t(isPageDirect ? 'pageDirectBadge' : 'userTokenBadge'))} · ${esc(t('connectedPagesCount'))}: ${a.page_count}${a.token_expires_at ? ` · ${esc(t('tokenExpires'))}: ${esc(formatRelativeTime(a.token_expires_at, lang))}` : ''}
+                    <div class="flat-row-header">
+                      <div class="flat-row-main">
+                        ${renderAvatar(a.name, '', 'md', a.status === 'active' ? 'gr' : 'rd')}
+                        <div class="min-w-0 flex-1">
+                          <strong class="row-title">${esc(a.name)}</strong>
+                          <div class="muted small-text ltr tabular">
+                            ${esc(t(isPageDirect ? 'pageDirectBadge' : 'userTokenBadge'))} · ${esc(t('connectedPagesCount'))}: ${a.page_count}${a.token_expires_at ? ` · ${esc(t('tokenExpires'))}: ${esc(formatRelativeTime(a.token_expires_at, lang))}` : ''}
+                          </div>
+                          ${a.last_error ? `<div class="field-error small-text">${esc(a.last_error)}</div>` : ''}
                         </div>
-                        ${a.last_error ? `<div class="field-error small-text">${esc(a.last_error)}</div>` : ''}
+                      </div>
+                      <div class="flat-row-status">
+                        ${renderStatusBadge(a.status, t(`status_${a.status}`))}
                       </div>
                     </div>
-                    <div class="row-start row-actions">
-                      ${renderStatusBadge(a.status, t(`status_${a.status}`))}
+
+                    <div class="flat-row-actions">
                       ${
                         isPageDirect
                           ? `<button type="button" class="btn sm" data-action="prepare-update-token" data-mode="page">${icons.key()}<span>${esc(t('updateTokenBtn'))}</span></button>`
@@ -1829,28 +1839,31 @@ export function renderServersView(state, lang, busyMap) {
                     const testing = busyMap.has(`test-server:${s.id}`);
                     const testRes = state.serverTestResults?.[s.id] || null;
                     return `
-                  <div class="flat-row">
-                    <div class="row-start min-w-0 flex-1">
-                      <span class="conn-icon-inline">${icons.server()}</span>
-                      <div class="min-w-0 flex-1">
-                        <div class="row-start">
-                          <strong class="row-title">${esc(s.name)}</strong>
-                          ${s.is_default ? renderStatusBadge('active', t('serverDefaultBadge')) : ''}
+                  <div class="flat-row" data-server-id="${s.id}">
+                    <div class="flat-row-header">
+                      <div class="flat-row-main">
+                        <span class="conn-icon-inline">${icons.server()}</span>
+                        <div class="min-w-0 flex-1">
+                          <div class="row-start">
+                            <strong class="row-title">${esc(s.name)}</strong>
+                            ${s.is_default ? renderStatusBadge('active', t('serverDefaultBadge')) : ''}
+                          </div>
+                          <div class="muted small-text ltr text-truncate">${esc(s.relay_url)}</div>
+                          <div class="muted small-text mt-2xs">
+                            <span>${esc(s.has_secret ? t('serverSecretProtected') : t('serverNoSecret'))}</span>
+                            <span> · </span>
+                            <span class="tabular">${esc(t('serverPagesUsing', { n: s.page_count || 0 }))}</span>
+                          </div>
+                          ${
+                            testRes
+                              ? `<div class="small-text mt-xs fw-bold tone-${testRes.ok ? 'gr' : 'rd'}">${esc(testRes.message)}</div>`
+                              : ''
+                          }
                         </div>
-                        <div class="muted small-text ltr text-truncate">${esc(s.relay_url)}</div>
-                        <div class="muted small-text mt-2xs">
-                          <span>${esc(s.has_secret ? t('serverSecretProtected') : t('serverNoSecret'))}</span>
-                          <span> · </span>
-                          <span class="tabular">${esc(t('serverPagesUsing', { n: s.page_count || 0 }))}</span>
-                        </div>
-                        ${
-                          testRes
-                            ? `<div class="small-text mt-xs fw-bold tone-${testRes.ok ? 'gr' : 'rd'}">${esc(testRes.message)}</div>`
-                            : ''
-                        }
                       </div>
                     </div>
-                    <div class="row-start">
+
+                    <div class="flat-row-actions">
                       <button type="button" class="btn sm" data-action="test-saved-server" data-id="${s.id}" ${testing ? 'disabled' : ''}>
                         ${testing ? icons.spinner() : icons.zap()}<span>${esc(t('relayTestBtn'))}</span>
                       </button>
@@ -2033,24 +2046,29 @@ export function renderRepostView(state, lang, busyMap) {
 
                         return `
                           <div class="flat-row rp-row tone-${dotTone}" data-source-id="${s.id}">
-                            <div class="flat-row-main">
-                              <div class="lr-av av-md tone-${esc(pm.tone)}">${pm.icon}</div>
-                              <div class="min-w-0 flex-1">
-                                <strong class="row-title"><bdi class="ltr">${esc(s.name)}</bdi> ${lang === 'ps' ? '←' : '→'} <bdi>${esc(s.page_name)}</bdi></strong>
-                                <div class="muted small-text ltr tabular">
-                                  <span>${esc(platformLabel(s.platform))}</span> · <span>${esc(t(`sort_${s.sort_order || 'newest'}`))}</span> · <span>≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m</span> · <span>${postedCount} ${esc(t('repostPostedLabel'))}</span> · <span>${queuedCount} ${esc(t('repostQueuedLabel'))}</span>${srcSlots.length ? ` · <span>${srcSlots.map((x) => esc(formatTime12h(x))).join(', ')}</span>` : ''}
+                            <div class="flat-row-header">
+                              <div class="flat-row-main">
+                                <div class="lr-av av-md tone-${esc(pm.tone)}">${pm.icon}</div>
+                                <div class="min-w-0 flex-1">
+                                  <strong class="row-title"><bdi class="ltr">${esc(s.name)}</bdi> ${lang === 'ps' ? '←' : '→'} <bdi>${esc(s.page_name)}</bdi></strong>
+                                  <div class="muted small-text ltr tabular">
+                                    <span>${esc(platformLabel(s.platform))}</span> · <span>${esc(t(`sort_${s.sort_order || 'newest'}`))}</span> · <span>≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m</span> · <span>${postedCount} ${esc(t('repostPostedLabel'))}</span> · <span>${queuedCount} ${esc(t('repostQueuedLabel'))}</span>${srcSlots.length ? ` · <span>${srcSlots.map((x) => esc(formatTime12h(x))).join(', ')}</span>` : ''}
+                                  </div>
+                                  ${s.last_error ? `<div class="field-error small-text">${esc(s.last_error)}</div>` : ''}
                                 </div>
-                                ${s.last_error ? `<div class="field-error small-text">${esc(s.last_error)}</div>` : ''}
+                              </div>
+
+                              <div class="flat-row-status">
+                                ${renderStatusBadge(s.status, t(`status_${s.status}`))}
+                                <button type="button" class="rp-instant-btn ${isInstant ? 'on' : ''}" data-action="toggle-repost-instant" data-id="${s.id}" data-instant="${isInstant ? '1' : '0'}" ${togglingInstant ? 'disabled' : ''}>
+                                  ${togglingInstant ? icons.spinner() : icons.bolt()}
+                                  <span class="rp-instant-pill">${esc(isInstant ? 'ON' : 'OFF')}</span>
+                                </button>
+                                <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
                               </div>
                             </div>
 
-                            <div class="row-start row-actions">
-                              ${renderStatusBadge(s.status, t(`status_${s.status}`))}
-                              <button type="button" class="rp-instant-btn ${isInstant ? 'on' : ''}" data-action="toggle-repost-instant" data-id="${s.id}" data-instant="${isInstant ? '1' : '0'}" ${togglingInstant ? 'disabled' : ''}>
-                                ${togglingInstant ? icons.spinner() : icons.bolt()}
-                                <span class="rp-instant-pill">${esc(isInstant ? 'ON' : 'OFF')}</span>
-                              </button>
-                              <button type="button" class="sw ${isStopped ? '' : 'on'}" data-action="toggle-repost-pause" data-id="${s.id}" data-paused="${isStopped ? '1' : '0'}" aria-label="Toggle" ${toggling ? 'disabled' : ''}></button>
+                            <div class="flat-row-actions">
                               <button type="button" class="btn sm" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
                                 ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
                               </button>
