@@ -1607,6 +1607,7 @@ function renderRepostEngineCard(state, lang, busyMap) {
     github_repo: '',
     github_branch: 'main',
     has_github_token: false,
+    has_ytdlp_cookies: false,
   };
   const ef = state.repostEngineForm || {
     runner_mode: engine.runner_mode || 'github',
@@ -1614,6 +1615,8 @@ function renderRepostEngineCard(state, lang, busyMap) {
     github_branch: engine.github_branch || 'main',
     github_token: '',
     clear_github_token: false,
+    ytdlp_cookies: '',
+    clear_ytdlp_cookies: false,
     engine_url: engine.engine_url || '',
     engine_secret: '',
     clear_secret: false,
@@ -1667,6 +1670,19 @@ function renderRepostEngineCard(state, lang, busyMap) {
                     ? `<label class="row-start small-text cursor-pointer">
                          <input id="repostClearGithubTokenCb" type="checkbox" ${ef.clear_github_token ? 'checked' : ''} />
                          <span>${esc(t('repostGithubClearTokenBtn'))}</span>
+                       </label>`
+                    : ''
+                }
+                <div class="field-wrap">
+                  <label for="repostYoutubeCookiesInput">${esc(t('repostYoutubeCookiesLabel'))}</label>
+                  <textarea id="repostYoutubeCookiesInput" class="input ltr" rows="3" placeholder="${esc(engine.has_ytdlp_cookies ? t('repostYoutubeCookiesSavedPlaceholder') : t('repostYoutubeCookiesPlaceholder'))}">${esc(ef.ytdlp_cookies || '')}</textarea>
+                  <div class="muted small-text mt-2xs">${esc(t('repostYoutubeCookiesHint'))}</div>
+                </div>
+                ${
+                  engine.has_ytdlp_cookies
+                    ? `<label class="row-start small-text cursor-pointer">
+                         <input id="repostClearYoutubeCookiesCb" type="checkbox" ${ef.clear_ytdlp_cookies ? 'checked' : ''} />
+                         <span>${esc(t('repostClearYoutubeCookiesBtn'))}</span>
                        </label>`
                     : ''
                 }

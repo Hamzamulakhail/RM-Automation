@@ -251,6 +251,7 @@ async function runRepostDownloadAndUpload(callbackBase, claim, jobId, jobToken) 
       maxDurationSec: Number(claim.source.max_duration_sec || 300),
       mediaMode: claim.source.media_mode || 'auto',
       expectedKind: claim.item.media_kind || '',
+      cookiesText: claim.ytdlp_cookies || '',
     });
     try {
       const caption = buildRepostCaption(
@@ -373,6 +374,7 @@ async function main() {
         mediaMode: claim.source.media_mode || 'auto',
         includeNewestCount,
         sampleVideoUrl: claim.source.sample_video_url || '',
+        cookiesText: claim.ytdlp_cookies || '',
       });
       const syncRes = await postCallback(callbackBase, '/api/repost/runner/complete', {
         job_id: JOB_ID,

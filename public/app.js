@@ -142,6 +142,7 @@ const state = {
     github_repo: '',
     github_branch: 'main',
     has_github_token: false,
+    has_ytdlp_cookies: false,
     updated_at: null,
   },
   repostEngineForm: {
@@ -150,6 +151,8 @@ const state = {
     github_branch: 'main',
     github_token: '',
     clear_github_token: false,
+    ytdlp_cookies: '',
+    clear_ytdlp_cookies: false,
     engine_url: '',
     engine_secret: '',
     clear_secret: false,
@@ -777,6 +780,10 @@ function syncRepostEngineFormInputs() {
     state.repostEngineForm.github_token = document.getElementById('repostGithubTokenInput')?.value ?? '';
     const clearGhCb = document.getElementById('repostClearGithubTokenCb');
     if (clearGhCb) state.repostEngineForm.clear_github_token = Boolean(clearGhCb.checked);
+    const ytCookiesEl = document.getElementById('repostYoutubeCookiesInput');
+    if (ytCookiesEl) state.repostEngineForm.ytdlp_cookies = ytCookiesEl.value;
+    const clearCookiesCb = document.getElementById('repostClearYoutubeCookiesCb');
+    if (clearCookiesCb) state.repostEngineForm.clear_ytdlp_cookies = Boolean(clearCookiesCb.checked);
   }
   const urlEl = document.getElementById('repostEngineUrlInput');
   if (urlEl) {
@@ -1452,6 +1459,7 @@ function bindEvents() {
       github_repo: '',
       github_branch: 'main',
       has_github_token: false,
+      has_ytdlp_cookies: false,
       updated_at: null,
     };
     state.repostEngineForm = {
@@ -1460,6 +1468,8 @@ function bindEvents() {
       github_branch: 'main',
       github_token: '',
       clear_github_token: false,
+      ytdlp_cookies: '',
+      clear_ytdlp_cookies: false,
       engine_url: '',
       engine_secret: '',
       clear_secret: false,
@@ -2479,6 +2489,8 @@ function bindEvents() {
               github_branch: (ef.github_branch || 'main').trim() || 'main',
               github_token: (ef.github_token || '').trim(),
               clear_github_token: Boolean(ef.clear_github_token),
+              ytdlp_cookies: (ef.ytdlp_cookies || '').trim(),
+              clear_ytdlp_cookies: Boolean(ef.clear_ytdlp_cookies),
             }
           : {
               runner_mode: 'http',
@@ -2497,6 +2509,8 @@ function bindEvents() {
       state.repostEngineForm.engine_url = res.engine_url || '';
       state.repostEngineForm.github_token = '';
       state.repostEngineForm.clear_github_token = false;
+      state.repostEngineForm.ytdlp_cookies = '';
+      state.repostEngineForm.clear_ytdlp_cookies = false;
       state.repostEngineForm.engine_secret = '';
       state.repostEngineForm.clear_secret = false;
       showToast(t('repostEngineSavedToast'));

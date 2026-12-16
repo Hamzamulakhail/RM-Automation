@@ -300,6 +300,9 @@ async function initSchema(db) {
   if (!hasCol(repostSetCols, 'app_origin')) {
     alterStmts.push(`ALTER TABLE repost_settings ADD COLUMN app_origin TEXT NOT NULL DEFAULT ''`);
   }
+  if (!hasCol(repostSetCols, 'encrypted_ytdlp_cookies')) {
+    alterStmts.push(`ALTER TABLE repost_settings ADD COLUMN encrypted_ytdlp_cookies TEXT`);
+  }
   if (!hasCol(licCols, 'encrypted_key')) {
     alterStmts.push(`ALTER TABLE licenses ADD COLUMN encrypted_key TEXT`);
   }

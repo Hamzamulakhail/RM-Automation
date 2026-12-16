@@ -58,5 +58,5 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           JOB_TOKEN: ${{ inputs.job_token }}
           CALLBACK_BASE: ${{ inputs.callback_base }}
-          YTDLP_COOKIES_B64: ${{ secrets.YTDLP_COOKIES_B64 }}
+          YTDLP_COOKIES_B64: ${{ secrets.YTDLP_COOKIES_B64 || secrets.YT_COOKIES }}
         run: node repost-worker/runner.mjs

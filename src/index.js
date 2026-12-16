@@ -2298,6 +2298,7 @@ function formatEnginePublicView(cfg) {
     github_repo: cfg.githubRepo || '',
     github_branch: cfg.githubBranch || 'main',
     has_github_token: Boolean(cfg.hasGithubToken),
+    has_ytdlp_cookies: Boolean(cfg.hasYtdlpCookies),
     app_origin: cfg.appOrigin || '',
     updated_at: cfg.updatedAt || null,
   };
@@ -2315,7 +2316,8 @@ async function handleSaveRepostEngine(request, env, auth) {
   const scopeKey = scopeKeyForLicense(auth.licenseId);
   const existing = await env.DB.prepare(
     `SELECT runner_mode, engine_url, encrypted_engine_secret,
-            github_repo, github_branch, encrypted_github_token, app_origin
+            github_repo, github_branch, encrypted_github_token,
+            encrypted_ytdlp_cookies, app_origin
      FROM repost_settings WHERE scope_key = ?`
   )
     .bind(scopeKey)
@@ -2354,21 +2356,34 @@ async function handleSaveRepostEngine(request, env, auth) {
     encryptedGithubToken = await encryptText(body.github_token.trim(), env.ENCRYPTION_KEY);
   }
 
+  let encryptedYtdlpCookies = existing?.encrypted_ytdlp_cookies || null;
+  let cookiesNewlySaved = false;
+  if (body.clear_ytdlp_cookies === true) {
+    encryptedYtdlpCookies = null;
+  } else if (typeof body.ytdlp_cookies === 'string' && body.ytdlp_cookies.trim()) {
+    const rawCookies = body.ytdlp_cookies.trim();
+    if (rawCookies.length > 65_000) {
+      return errorResponse('YouTube cookies text is too large (max 64 KB).', 400);
+    }
+    encryptedYtdlpCookies = await encryptText(rawCookies, env.ENCRYPTION_KEY);
+    cookiesNewlySaved = true;
+  }
+
   const nowIso = new Date().toISOString();
   const appOrigin = derivePublicOrigin(request) || String(existing?.app_origin || '').trim();
 
-  if (!engineUrl && !githubRepo && !encryptedGithubToken) {
+  if (!engineUrl && !githubRepo && !encryptedGithubToken && !encryptedYtdlpCookies) {
     await env.DB.prepare(`DELETE FROM repost_settings WHERE scope_key = ?`).bind(scopeKey).run();
     const emptyCfg = await getRepostEngineConfig(env, auth.licenseId);
     return jsonResponse(formatEnginePublicView(emptyCfg));
   }
 
-  await env.DB.batch([
+  const stmts = [
     env.DB.prepare(
       `INSERT INTO repost_settings (
          scope_key, license_id, runner_mode, engine_url, encrypted_engine_secret,
-         github_repo, github_branch, encrypted_github_token, app_origin, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         github_repo, github_branch, encrypted_github_token, encrypted_ytdlp_cookies, app_origin, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(scope_key) DO UPDATE SET
          runner_mode = excluded.runner_mode,
          engine_url = excluded.engine_url,
@@ -2376,6 +2391,7 @@ async function handleSaveRepostEngine(request, env, auth) {
          github_repo = excluded.github_repo,
          github_branch = excluded.github_branch,
          encrypted_github_token = excluded.encrypted_github_token,
+         encrypted_ytdlp_cookies = excluded.encrypted_ytdlp_cookies,
          app_origin = CASE WHEN excluded.app_origin != '' THEN excluded.app_origin ELSE repost_settings.app_origin END,
          updated_at = excluded.updated_at`
     ).bind(
@@ -2387,6 +2403,7 @@ async function handleSaveRepostEngine(request, env, auth) {
       githubRepo,
       githubBranch,
       encryptedGithubToken,
+      encryptedYtdlpCookies,
       appOrigin,
       nowIso
     ),
@@ -2399,7 +2416,27 @@ async function handleSaveRepostEngine(request, env, auth) {
           ? `Saved GitHub Cloud Runner (${githubRepo || 'pending'})`
           : `Saved Repost Engine URL (${engineUrl})`,
     }),
-  ]);
+  ];
+
+  if (cookiesNewlySaved) {
+    stmts.push(
+      env.DB.prepare(
+        `UPDATE repost_queue
+         SET status = 'queued', attempts = 0, next_attempt_utc = NULL, error = NULL, claimed_at = NULL
+         WHERE status = 'failed'
+           AND (error LIKE '%not a bot%' OR error LIKE '%cookies%')
+           AND (? IS NULL OR license_id = ?)`
+      ).bind(auth.licenseId, auth.licenseId),
+      env.DB.prepare(
+        `UPDATE repost_sources
+         SET last_error = NULL, updated_at = ?
+         WHERE (last_error LIKE '%not a bot%' OR last_error LIKE '%cookies%')
+           AND (? IS NULL OR license_id = ?)`
+      ).bind(nowIso, auth.licenseId, auth.licenseId)
+    );
+  }
+
+  await env.DB.batch(stmts);
 
   const savedCfg = await getRepostEngineConfig(env, auth.licenseId);
   return jsonResponse(formatEnginePublicView(savedCfg));

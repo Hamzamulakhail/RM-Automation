@@ -123,7 +123,8 @@ export function detectRepostPlatform(rawUrl) {
 export async function getRepostEngineConfig(env, licenseId = null) {
   let row = await env.DB.prepare(
     `SELECT runner_mode, engine_url, encrypted_engine_secret,
-            github_repo, github_branch, encrypted_github_token, app_origin, updated_at
+            github_repo, github_branch, encrypted_github_token, app_origin,
+            encrypted_ytdlp_cookies, updated_at
      FROM repost_settings WHERE scope_key = 'admin'`
   ).first();
 
@@ -131,7 +132,8 @@ export async function getRepostEngineConfig(env, licenseId = null) {
     const scopeKey = scopeKeyForLicense(licenseId);
     row = await env.DB.prepare(
       `SELECT runner_mode, engine_url, encrypted_engine_secret,
-              github_repo, github_branch, encrypted_github_token, app_origin, updated_at
+              github_repo, github_branch, encrypted_github_token, app_origin,
+              encrypted_ytdlp_cookies, updated_at
        FROM repost_settings WHERE scope_key = ?`
     )
       .bind(scopeKey)
@@ -149,6 +151,8 @@ export async function getRepostEngineConfig(env, licenseId = null) {
       githubBranch: 'main',
       githubToken: '',
       hasGithubToken: false,
+      ytdlpCookies: '',
+      hasYtdlpCookies: false,
       appOrigin: '',
       updatedAt: null,
     };
@@ -160,12 +164,15 @@ export async function getRepostEngineConfig(env, licenseId = null) {
   const githubBranch = String(row.github_branch || 'main').trim() || 'main';
   const appOrigin = String(row.app_origin || '').replace(/\/+$/, '');
 
-  const [engineSecret, githubToken] = await Promise.all([
+  const [engineSecret, githubToken, ytdlpCookies] = await Promise.all([
     row.encrypted_engine_secret
       ? decryptText(row.encrypted_engine_secret, env.ENCRYPTION_KEY).catch(() => '')
       : Promise.resolve(''),
     row.encrypted_github_token
       ? decryptText(row.encrypted_github_token, env.ENCRYPTION_KEY).catch(() => '')
+      : Promise.resolve(''),
+    row.encrypted_ytdlp_cookies
+      ? decryptText(row.encrypted_ytdlp_cookies, env.ENCRYPTION_KEY).catch(() => '')
       : Promise.resolve(''),
   ]);
 
@@ -184,6 +191,8 @@ export async function getRepostEngineConfig(env, licenseId = null) {
     githubBranch,
     githubToken,
     hasGithubToken: Boolean(row.encrypted_github_token),
+    ytdlpCookies,
+    hasYtdlpCookies: Boolean(row.encrypted_ytdlp_cookies),
     appOrigin,
     updatedAt: row.updated_at || null,
   };
@@ -1238,6 +1247,8 @@ export async function claimGithubRepostJob(request, env, body) {
   const source = await env.DB.prepare(`SELECT * FROM repost_sources WHERE id = ?`).bind(job.source_id).first();
   if (!source) return { error: 'Repost source not found', status: 404 };
 
+  const engineConfig = await getRepostEngineConfig(env, source.license_id ?? job.license_id ?? null);
+
   if (job.job_type === 'sync') {
     const sampleRow = await env.DB.prepare(
       `SELECT video_url FROM repost_queue WHERE source_id = ? AND video_url != '' ORDER BY id DESC LIMIT 1`
@@ -1249,6 +1260,7 @@ export async function claimGithubRepostJob(request, env, body) {
       ok: true,
       job_id: job.job_uuid,
       job_type: 'sync',
+      ytdlp_cookies: engineConfig.ytdlpCookies || '',
       source: {
         id: source.id,
         name: source.name,
@@ -1302,6 +1314,7 @@ export async function claimGithubRepostJob(request, env, body) {
     job_id: job.job_uuid,
     job_type: 'repost',
     graph_version: env.GRAPH_VERSION || 'v21.0',
+    ytdlp_cookies: engineConfig.ytdlpCookies || '',
     source: {
       id: source.id,
       name: source.name,

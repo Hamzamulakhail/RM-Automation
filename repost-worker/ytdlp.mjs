@@ -10,15 +10,37 @@ const execFileAsync = promisify(execFile);
 export const MAX_DOWNLOAD_BYTES = 95 * 1024 * 1024;
 export const DEFAULT_MAX_DURATION = 300;
 
+let cachedCookiesHash = '';
 let cachedCookiesPath = '';
 
-export async function getCookiesFilePath(cookiesB64 = process.env.YTDLP_COOKIES_B64 || '') {
-  const b64 = String(cookiesB64 || '').trim();
-  if (!b64) return '';
-  if (cachedCookiesPath && fs.existsSync(cachedCookiesPath)) return cachedCookiesPath;
+function decodeCookiesInput(rawInput) {
+  const raw = String(rawInput || '').trim();
+  if (!raw) return '';
+  if (/^#\s*(?:Netscape|HTTP)\s+Cookie/i.test(raw) || raw.includes('\t')) {
+    return raw;
+  }
+  try {
+    const decoded = Buffer.from(raw.replace(/\s+/g, ''), 'base64').toString('utf8').trim();
+    if (/^#\s*(?:Netscape|HTTP)\s+Cookie/i.test(decoded) || decoded.includes('\t')) {
+      return decoded;
+    }
+  } catch {
+    // Fall back to raw text below
+  }
+  return raw;
+}
+
+export async function getCookiesFilePath(cookiesInput = '') {
+  const rawSource = String(cookiesInput || process.env.YTDLP_COOKIES_B64 || '').trim();
+  if (!rawSource) return '';
+  const text = decodeCookiesInput(rawSource);
+  if (!text) return '';
   const target = path.join(os.tmpdir(), 'rm-ytdlp-cookies.txt');
-  const decoded = Buffer.from(b64, 'base64').toString('utf8');
-  await fsp.writeFile(target, decoded, { mode: 0o600 });
+  if (cachedCookiesHash === text && cachedCookiesPath && fs.existsSync(cachedCookiesPath)) {
+    return cachedCookiesPath;
+  }
+  await fsp.writeFile(target, `${text}\n`, { mode: 0o600 });
+  cachedCookiesHash = text;
   cachedCookiesPath = target;
   return target;
 }
@@ -138,12 +160,13 @@ export async function runYtDlp(
     timeoutMs = 120_000,
     maxBuffer = 25 * 1024 * 1024,
     includeCookies = true,
+    cookiesText = '',
     playerClient = '',
     forceIpv4 = false,
     jsRuntime = true,
   } = {}
 ) {
-  const cookiesPath = includeCookies ? await getCookiesFilePath().catch(() => '') : '';
+  const cookiesPath = includeCookies ? await getCookiesFilePath(cookiesText).catch(() => '') : '';
   const finalArgs = ['--no-warnings'];
   if (jsRuntime) {
     finalArgs.push('--js-runtimes', 'deno', '--js-runtimes', 'node', '--remote-components', 'ejs:github');
@@ -170,6 +193,7 @@ export async function runYtDlp(
         timeoutMs,
         maxBuffer,
         includeCookies,
+        cookiesText,
         playerClient,
         forceIpv4,
         jsRuntime: false,
@@ -185,24 +209,29 @@ export async function runYouTubeYtDlpWithFallback(args, sourceUrl, opts = {}) {
     return { ...res, strategy: null };
   }
 
-  const strategies = opts.preferredStrategy
+  const hasCookies = Boolean(await getCookiesFilePath(opts.cookiesText || '').catch(() => ''));
+  const defaultStrategies = hasCookies
     ? [
-        opts.preferredStrategy,
-        { playerClient: 'android_vr', includeCookies: false, forceIpv4: true },
+        { playerClient: '', includeCookies: true, forceIpv4: true },
         { playerClient: 'tv,web_safari', includeCookies: true, forceIpv4: true },
-        { playerClient: 'mweb,ios', includeCookies: false, forceIpv4: true },
+        { playerClient: 'mweb,web', includeCookies: true, forceIpv4: true },
+        { playerClient: 'android_vr', includeCookies: false, forceIpv4: true },
         { playerClient: '', includeCookies: false, forceIpv4: true },
       ]
     : [
-        { playerClient: '', includeCookies: true, forceIpv4: true },
         { playerClient: 'android_vr', includeCookies: false, forceIpv4: true },
-        { playerClient: 'tv,web_safari', includeCookies: true, forceIpv4: true },
         { playerClient: 'mweb,ios', includeCookies: false, forceIpv4: true },
+        { playerClient: 'tv,web_safari', includeCookies: false, forceIpv4: true },
         { playerClient: '', includeCookies: false, forceIpv4: true },
       ];
 
+  const strategies = opts.preferredStrategy
+    ? [opts.preferredStrategy, ...defaultStrategies]
+    : defaultStrategies;
+
   const seen = new Set();
   let lastErr = null;
+  let cookieErr = null;
   for (const strat of strategies) {
     const key = `${strat.playerClient}|${strat.includeCookies ? 1 : 0}|${strat.forceIpv4 ? 1 : 0}`;
     if (seen.has(key)) continue;
@@ -216,10 +245,11 @@ export async function runYouTubeYtDlpWithFallback(args, sourceUrl, opts = {}) {
       });
       return { ...res, strategy: strat };
     } catch (err) {
+      if (strat.includeCookies && hasCookies && !cookieErr) cookieErr = err;
       lastErr = err;
     }
   }
-  throw lastErr || new Error('YouTube yt-dlp extraction failed.');
+  throw cookieErr || lastErr || new Error('YouTube yt-dlp extraction failed.');
 }
 
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif', 'bmp']);
@@ -634,6 +664,7 @@ export async function fetchVideoList({
   mediaMode = 'auto',
   includeNewestCount = 0,
   sampleVideoUrl = '',
+  cookiesText = '',
 }) {
   const safeSort = ['oldest', 'newest', 'viral'].includes(sort) ? sort : 'newest';
   const safeMaxItems = Math.max(5, Math.min(100, Number(maxItems || 40)));
@@ -660,15 +691,15 @@ export async function fetchVideoList({
   let initialErr = null;
   try {
     const res = isYouTube
-      ? await runYouTubeYtDlpWithFallback(args, normalizedUrl, { timeoutMs: 75_000 })
-      : await runYtDlp(args, { timeoutMs: 75_000 });
+      ? await runYouTubeYtDlpWithFallback(args, normalizedUrl, { timeoutMs: 75_000, cookiesText })
+      : await runYtDlp(args, { timeoutMs: 75_000, cookiesText });
     stdout = res.stdout;
   } catch (firstErr) {
     initialErr = firstErr;
     if (isYouTube && normalizedUrl.endsWith('/shorts') && !onlyShorts) {
       const fallbackUrl = normalizedUrl.replace(/\/shorts$/, '/videos');
       const fallbackArgs = [...args.slice(0, -1), fallbackUrl];
-      const res = await runYouTubeYtDlpWithFallback(fallbackArgs, fallbackUrl, { timeoutMs: 75_000 });
+      const res = await runYouTubeYtDlpWithFallback(fallbackArgs, fallbackUrl, { timeoutMs: 75_000, cookiesText });
       stdout = res.stdout;
       initialErr = null;
     } else if (!isTikTokUser) {
@@ -784,6 +815,7 @@ export async function downloadVideoToTemp({
   maxDurationSec = DEFAULT_MAX_DURATION,
   mediaMode = 'auto',
   expectedKind = '',
+  cookiesText = '',
 }) {
   const sourceUrl = validateSourceUrl(url);
   const safeMaxDur = Math.max(15, Math.min(600, Number(maxDurationSec || DEFAULT_MAX_DURATION)));
@@ -795,7 +827,7 @@ export async function downloadVideoToTemp({
     let preferredStrategy = null;
     try {
       const metaArgs = ['--dump-single-json', '--no-playlist', sourceUrl];
-      const metaOut = await runYouTubeYtDlpWithFallback(metaArgs, sourceUrl, { timeoutMs: 45_000 });
+      const metaOut = await runYouTubeYtDlpWithFallback(metaArgs, sourceUrl, { timeoutMs: 45_000, cookiesText });
       preferredStrategy = metaOut.strategy || null;
       meta = JSON.parse(metaOut.stdout || '{}');
     } catch (metaErr) {
@@ -901,6 +933,7 @@ export async function downloadVideoToTemp({
       await runYouTubeYtDlpWithFallback(dlArgs, sourceUrl, {
         timeoutMs: 180_000,
         preferredStrategy,
+        cookiesText,
       });
     } catch (dlErr) {
       if (safeMediaMode !== 'video_only') {
