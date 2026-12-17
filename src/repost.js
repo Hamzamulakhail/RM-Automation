@@ -519,14 +519,19 @@ export async function upsertRepostQueueItems(env, source, listData, { isInstantP
   });
 
   const existingRows = await env.DB.prepare(
-    `SELECT video_id FROM repost_queue WHERE source_id = ?`
+    `SELECT id, video_id, status, sort_rank, view_count, title, thumbnail_url,
+            media_kind, image_urls_json, instant_pending
+     FROM repost_queue WHERE source_id = ?`
   )
     .bind(source.id)
     .all();
-  const existingVideoIds = new Set((existingRows.results || []).map((r) => String(r.video_id)));
+  const existingMap = new Map();
+  for (const r of existingRows.results || []) {
+    existingMap.set(String(r.video_id), r);
+  }
 
   // If instant_seeded is 0 OR no baseline items exist in DB yet, treat this scan as baseline seeding
-  const needsBaseline = isInstant && (Number(source.instant_seeded || 0) === 0 || existingVideoIds.size === 0);
+  const needsBaseline = isInstant && (Number(source.instant_seeded || 0) === 0 || existingMap.size === 0);
 
   const parsedSinceMs = source.instant_since
     ? Date.parse(source.instant_since)
@@ -552,72 +557,111 @@ export async function upsertRepostQueueItems(env, source, listData, { isInstantP
     const imageUrlsJson = JSON.stringify(
       Array.isArray(item.image_urls) ? item.image_urls.slice(0, 10) : []
     );
-    const isNew = !existingVideoIds.has(videoId);
+    const prev = existingMap.get(videoId) || null;
+    const isNew = !prev;
 
-    // Baseline and regular scheduled items stay 'queued' with instant_pending = 0
-    // so normal scheduled posts (e.g. viral 3/day) continue cleanly; ONLY brand-new
-    // uploads detected AFTER instant_since get instant_pending = 1.
-    const initialStatus = 'queued';
-    let instantPending = 0;
+    // Fast path: during Instant Mode background polls, never rewrite already-known items!
+    if (!isNew && isInstantPoll && !needsBaseline) {
+      return;
+    }
+
     const effectiveSortRank = item._baseline_extra
       ? 1000 + idx
       : preserveSortRank
         ? 10000 + idx
         : idx;
+    const nextTitle = String(item.title || '').slice(0, 500);
+    const nextViewCount = Number(item.view_count || 0) || 0;
+    const nextDuration = Number(item.duration || 0) || 0;
+    const nextUploadDate = String(item.upload_date || '');
+    const nextThumbnail = String(item.thumbnail || '');
 
-    if (isInstant && !needsBaseline && isNew) {
-      const ageInfo = extractItemUploadEpoch(item, platform, videoId, videoUrl);
-      let eligible = false;
-      if (ageInfo.epochSec !== null && ageInfo.precise) {
-        eligible = ageInfo.epochSec >= instantSinceSec - 600;
-      } else if (ageInfo.epochSec !== null) {
-        eligible = ageInfo.epochSec >= minAllowedDaySec && idx < 12;
-      } else {
-        eligible = idx < 10 && unknownTsInstantCount < 3;
-        if (eligible) unknownTsInstantCount += 1;
+    if (isNew) {
+      let instantPending = 0;
+      if (isInstant && !needsBaseline) {
+        const ageInfo = extractItemUploadEpoch(item, platform, videoId, videoUrl);
+        let eligible = false;
+        if (ageInfo.epochSec !== null && ageInfo.precise) {
+          eligible = ageInfo.epochSec >= instantSinceSec - 600;
+        } else if (ageInfo.epochSec !== null) {
+          eligible = ageInfo.epochSec >= minAllowedDaySec && idx < 12;
+        } else {
+          eligible = idx < 10 && unknownTsInstantCount < 3;
+          if (eligible) unknownTsInstantCount += 1;
+        }
+
+        if (eligible) {
+          instantPending = 1;
+          insertedInstantCount += 1;
+        }
       }
 
-      if (eligible) {
-        instantPending = 1;
-        insertedInstantCount += 1;
-      }
+      stmts.push(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO repost_queue (
+             source_id, license_id, page_id, video_id, video_url, title,
+             view_count, duration_sec, upload_date, thumbnail_url,
+             media_kind, image_urls_json, instant_pending,
+             status, sort_rank, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`
+        ).bind(
+          source.id,
+          source.license_id ?? null,
+          source.page_id,
+          videoId,
+          videoUrl,
+          nextTitle,
+          nextViewCount,
+          nextDuration,
+          nextUploadDate,
+          nextThumbnail,
+          mediaKind,
+          imageUrlsJson,
+          instantPending,
+          effectiveSortRank,
+          nowIso
+        )
+      );
+      return;
     }
+
+    // Existing row during full/manual/baseline sync: only write if something actually changed
+    const nextSortRank =
+      prev.status === 'queued' && !preserveSortRank ? effectiveSortRank : Number(prev.sort_rank || 0);
+    const resolvedViewCount = nextViewCount > 0 ? nextViewCount : Number(prev.view_count || 0);
+    const resolvedTitle = nextTitle !== '' ? nextTitle : String(prev.title || '');
+    const resolvedThumb = nextThumbnail !== '' ? nextThumbnail : String(prev.thumbnail_url || '');
+    const resolvedMedia = mediaKind !== '' ? mediaKind : String(prev.media_kind || 'video');
+    const resolvedImages =
+      imageUrlsJson !== '[]' && imageUrlsJson !== '' ? imageUrlsJson : String(prev.image_urls_json || '[]');
+    const resolvedInstantPending = needsBaseline ? 0 : Number(prev.instant_pending || 0);
+
+    const changed =
+      nextSortRank !== Number(prev.sort_rank || 0) ||
+      resolvedViewCount !== Number(prev.view_count || 0) ||
+      resolvedTitle !== String(prev.title || '') ||
+      resolvedThumb !== String(prev.thumbnail_url || '') ||
+      resolvedMedia !== String(prev.media_kind || 'video') ||
+      resolvedImages !== String(prev.image_urls_json || '[]') ||
+      resolvedInstantPending !== Number(prev.instant_pending || 0);
+
+    if (!changed) return;
 
     stmts.push(
       env.DB.prepare(
-        `INSERT INTO repost_queue (
-           source_id, license_id, page_id, video_id, video_url, title,
-           view_count, duration_sec, upload_date, thumbnail_url,
-           media_kind, image_urls_json, instant_pending,
-           status, sort_rank, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(source_id, video_id) DO UPDATE SET
-           sort_rank = CASE WHEN repost_queue.status = 'queued' AND ? = 0 THEN excluded.sort_rank ELSE repost_queue.sort_rank END,
-           view_count = CASE WHEN excluded.view_count > 0 THEN excluded.view_count ELSE repost_queue.view_count END,
-           title = CASE WHEN excluded.title != '' THEN excluded.title ELSE repost_queue.title END,
-           thumbnail_url = CASE WHEN excluded.thumbnail_url != '' THEN excluded.thumbnail_url ELSE repost_queue.thumbnail_url END,
-           media_kind = CASE WHEN excluded.media_kind != '' THEN excluded.media_kind ELSE repost_queue.media_kind END,
-           image_urls_json = CASE WHEN excluded.image_urls_json != '[]' AND excluded.image_urls_json != '' THEN excluded.image_urls_json ELSE repost_queue.image_urls_json END,
-           instant_pending = CASE WHEN ? = 1 THEN 0 ELSE repost_queue.instant_pending END`
+        `UPDATE repost_queue
+         SET sort_rank = ?, view_count = ?, title = ?, thumbnail_url = ?,
+             media_kind = ?, image_urls_json = ?, instant_pending = ?
+         WHERE id = ?`
       ).bind(
-        source.id,
-        source.license_id ?? null,
-        source.page_id,
-        videoId,
-        videoUrl,
-        String(item.title || '').slice(0, 500),
-        Number(item.view_count || 0) || 0,
-        Number(item.duration || 0) || 0,
-        String(item.upload_date || ''),
-        String(item.thumbnail || ''),
-        mediaKind,
-        imageUrlsJson,
-        instantPending,
-        initialStatus,
-        effectiveSortRank,
-        nowIso,
-        preserveSortRank ? 1 : 0,
-        needsBaseline ? 1 : 0
+        nextSortRank,
+        resolvedViewCount,
+        resolvedTitle,
+        resolvedThumb,
+        resolvedMedia,
+        resolvedImages,
+        resolvedInstantPending,
+        prev.id
       )
     );
   });
@@ -1666,17 +1710,18 @@ export async function runRepostCron(env, { globalPause = false, nowMs = Date.now
   );
   if (activeSources.length === 0) return;
 
-  // Poll Instant Mode channels every 1 minute (45s cutoff covers cron jitter; up to 5 channels/tick)
-  const instantPollCutoffIso = new Date(nowMs - 45_000).toISOString();
+  // Poll Instant Mode channels: YouTube every ~3 min (light direct check), GitHub Runner platforms every ~10 min
+  const ytPollCutoffIso = new Date(nowMs - 170_000).toISOString();
+  const cloudPollCutoffIso = new Date(nowMs - 580_000).toISOString();
   const instantSyncTargets = activeSources
-    .filter(
-      (s) =>
-        Number(s.instant_mode || 0) === 1 &&
-        Number(s.pending_sync_jobs || 0) === 0 &&
-        (!s.last_checked_at || s.last_checked_at < instantPollCutoffIso)
-    )
+    .filter((s) => {
+      if (Number(s.instant_mode || 0) !== 1 || Number(s.pending_sync_jobs || 0) > 0) return false;
+      const plat = s.platform && s.platform !== 'auto' ? s.platform : detectRepostPlatform(s.source_url);
+      const cutoff = plat === 'youtube' ? ytPollCutoffIso : cloudPollCutoffIso;
+      return !s.last_checked_at || s.last_checked_at < cutoff;
+    })
     .sort((a, b) => String(a.last_checked_at || '').localeCompare(String(b.last_checked_at || '')))
-    .slice(0, 5);
+    .slice(0, 3);
 
   for (const instSrc of instantSyncTargets) {
     await syncRepostSource(env, instSrc).catch(() => null);

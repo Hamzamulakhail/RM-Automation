@@ -306,11 +306,18 @@ export async function syncDriveQueueForPage(env, page, { force = false } = {}) {
     const slot = pendingSlots[i];
     const pair = pairs[i] || null;
     if (pair) {
-      stmts.push(
-        env.DB.prepare(
-          `UPDATE plan SET file_id = ?, file_name = ?, caption_number = ?, caption_text = ? WHERE id = ?`
-        ).bind(pair.file.id, pair.file.name, pair.number, pair.caption.text, slot.id)
-      );
+      const unchanged =
+        slot.file_id === pair.file.id &&
+        slot.file_name === pair.file.name &&
+        Number(slot.caption_number) === Number(pair.number) &&
+        slot.caption_text === pair.caption.text;
+      if (!unchanged) {
+        stmts.push(
+          env.DB.prepare(
+            `UPDATE plan SET file_id = ?, file_name = ?, caption_number = ?, caption_text = ? WHERE id = ?`
+          ).bind(pair.file.id, pair.file.name, pair.number, pair.caption.text, slot.id)
+        );
+      }
     } else if (slot.file_id) {
       stmts.push(
         env.DB.prepare(
@@ -1030,14 +1037,16 @@ export async function runCron(env) {
     allPlans.push(...(freshRes.results || []));
   }
 
-  // Mark unattempted pending items >90 min late as missed (1 query)
-  await env.DB.prepare(
-    `UPDATE plan
-     SET status = 'missed', finished_at = ?, error = 'Missed: >90 min past planned time'
-     WHERE status = 'pending' AND attempts = 0 AND planned_utc < ?`
-  )
-    .bind(nowIso, lateCutoffIso)
-    .run();
+  // Mark unattempted pending items >90 min late as missed (only when overdue items exist)
+  if (allPlans.some((r) => r.status === 'pending' && Number(r.attempts) === 0 && r.planned_utc < lateCutoffIso)) {
+    await env.DB.prepare(
+      `UPDATE plan
+       SET status = 'missed', finished_at = ?, error = 'Missed: >90 min past planned time'
+       WHERE status = 'pending' AND attempts = 0 AND planned_utc < ?`
+    )
+      .bind(nowIso, lateCutoffIso)
+      .run();
+  }
 
   // Reconcile stuck 'posting' items older than 10 minutes
   const stuckItems = allPlans.filter(
@@ -1175,6 +1184,7 @@ export async function runCron(env) {
 
 export async function pruneExpiredHistory(db, nowMs = Date.now()) {
   const cutoff7dIso = new Date(nowMs - 7 * 86400_000).toISOString();
+  const cutoff2dIso = new Date(nowMs - 2 * 86400_000).toISOString();
   await db.batch([
     db.prepare(`DELETE FROM events WHERE created_at < ?`).bind(cutoff7dIso),
     db.prepare(
@@ -1183,5 +1193,10 @@ export async function pruneExpiredHistory(db, nowMs = Date.now()) {
          AND status != 'posting'
          AND cleanup_pending = 0`
     ).bind(cutoff7dIso),
+    db.prepare(
+      `DELETE FROM repost_jobs
+       WHERE created_at < ?
+         AND status NOT IN ('dispatched', 'claimed')`
+    ).bind(cutoff2dIso),
   ]);
 }

@@ -233,7 +233,7 @@ async function initSchema(db) {
     `CREATE INDEX IF NOT EXISTS idx_repost_sources_license ON repost_sources(license_id, status)`,
     `CREATE INDEX IF NOT EXISTS idx_repost_queue_source ON repost_queue(source_id, status, sort_rank)`,
     `CREATE INDEX IF NOT EXISTS idx_repost_queue_license ON repost_queue(license_id)`,
-    `CREATE INDEX IF NOT EXISTS idx_repost_jobs_uuid ON repost_jobs(job_uuid, status)`,
+    `DROP INDEX IF EXISTS idx_repost_jobs_uuid`,
     `CREATE INDEX IF NOT EXISTS idx_repost_jobs_source ON repost_jobs(source_id, status)`,
     `INSERT OR IGNORE INTO settings (key, value) VALUES ('global_pause', '0')`,
   ];
