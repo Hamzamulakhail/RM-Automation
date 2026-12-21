@@ -1446,7 +1446,7 @@ export function renderAccountsView(state, lang, busyMap) {
   const t = (k, v) => translate(lang, k, v);
   const addingManual = busyMap.has('manual-account');
   const disconnecting = busyMap.has('disconnect-google');
-  const tokenMode = state.tokenMode === 'page' ? 'page' : 'user';
+  const tokenMode = state.tokenMode === 'page' ? 'page' : state.tokenMode === 'zernio' ? 'zernio' : 'user';
   const driveInfo = state.driveInfo;
   const driveMode = driveInfo?.mode || 'none';
   const pages = state.dashboard?.pages || [];
@@ -1515,7 +1515,7 @@ export function renderAccountsView(state, lang, busyMap) {
         <div class="ph">
           <div>
             <h2>${esc(t('fbConnectTitle'))}</h2>
-            <p>${esc(tokenMode === 'page' ? t('fbModePageHint') : t('fbModeUserHint'))}</p>
+            <p>${esc(tokenMode === 'page' ? t('fbModePageHint') : tokenMode === 'zernio' ? t('fbModeZernioHint') : t('fbModeUserHint'))}</p>
           </div>
           <div class="ml seg-group" role="tablist">
             <button type="button" role="tab" aria-selected="${tokenMode === 'user'}" class="seg-btn ${tokenMode === 'user' ? 'active' : ''}" data-action="set-token-mode" data-val="user">
@@ -1524,19 +1524,33 @@ export function renderAccountsView(state, lang, busyMap) {
             <button type="button" role="tab" aria-selected="${tokenMode === 'page'}" class="seg-btn ${tokenMode === 'page' ? 'active' : ''}" data-action="set-token-mode" data-val="page">
               ${icons.pages()}<span>${esc(t('fbModePage'))}</span>
             </button>
+            <button type="button" role="tab" aria-selected="${tokenMode === 'zernio'}" class="seg-btn ${tokenMode === 'zernio' ? 'active' : ''}" data-action="set-token-mode" data-val="zernio">
+              ${icons.key()}<span>${esc(t('fbModeZernio'))}</span>
+            </button>
           </div>
         </div>
         <form id="manualTokenForm" class="card-pad stack-sm">
+          ${
+            tokenMode === 'zernio'
+              ? `<input
+                  id="manualAccountLabelInput"
+                  type="text"
+                  maxlength="80"
+                  class="input"
+                  placeholder="${esc(t('fbZernioLabelPlaceholder'))}"
+                />`
+              : ''
+          }
           <div class="row-start">
             <input
               id="manualTokenInput"
               type="password"
               class="input ltr flex-1 min-w-input"
-              placeholder="${esc(tokenMode === 'page' ? t('fbPageTokenPlaceholder') : t('fbUserTokenPlaceholder'))}"
+              placeholder="${esc(tokenMode === 'page' ? t('fbPageTokenPlaceholder') : tokenMode === 'zernio' ? t('fbZernioKeyPlaceholder') : t('fbUserTokenPlaceholder'))}"
             />
             <button type="submit" class="btn acc" ${addingManual ? 'disabled' : ''}>
               ${addingManual ? icons.spinner() : icons.plus()}
-              <span>${esc(tokenMode === 'page' ? t('connectPageDirectBtn') : t('addManualTokenBtn'))}</span>
+              <span>${esc(tokenMode === 'page' ? t('connectPageDirectBtn') : tokenMode === 'zernio' ? t('addZernioKeyBtn') : t('addManualTokenBtn'))}</span>
             </button>
           </div>
           ${state.manualTokenError ? `<div class="field-error">${esc(state.manualTokenError)}</div>` : ''}
@@ -1560,6 +1574,8 @@ export function renderAccountsView(state, lang, busyMap) {
                 ${state.accounts
                   .map((a) => {
                     const isPageDirect = a.token_kind === 'page_direct';
+                    const isZernio = a.token_kind === 'zernio';
+                    const badgeKey = isZernio ? 'zernioBadge' : isPageDirect ? 'pageDirectBadge' : 'userTokenBadge';
                     return `
                   <div class="flat-row" data-account-id="${a.id}">
                     <div class="flat-row-header">
@@ -1568,7 +1584,7 @@ export function renderAccountsView(state, lang, busyMap) {
                         <div class="min-w-0 flex-1">
                           <strong class="row-title">${esc(a.name)}</strong>
                           <div class="muted small-text ltr tabular">
-                            ${esc(t(isPageDirect ? 'pageDirectBadge' : 'userTokenBadge'))} · ${esc(t('connectedPagesCount'))}: ${a.page_count}${a.token_expires_at ? ` · ${esc(t('tokenExpires'))}: ${esc(formatRelativeTime(a.token_expires_at, lang))}` : ''}
+                            ${esc(t(badgeKey))} · ${esc(t('connectedPagesCount'))}: ${a.page_count}${a.token_expires_at ? ` · ${esc(t('tokenExpires'))}: ${esc(formatRelativeTime(a.token_expires_at, lang))}` : ''}
                           </div>
                           ${a.last_error ? `<div class="field-error small-text">${esc(a.last_error)}</div>` : ''}
                         </div>

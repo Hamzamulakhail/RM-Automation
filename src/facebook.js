@@ -1,3 +1,5 @@
+import { isZernioPageId, postViaZernio, uploadBlobToZernio } from './zernio.js';
+
 const RETRIABLE_CODES = new Set([1, 2, 4, 17, 32, 341, 613]);
 const NON_RETRIABLE_CODES = new Set([10, 102, 190, 368]);
 
@@ -225,6 +227,15 @@ export async function postPhotoToPage(
   env,
   { fbPageId, pageToken, blob, filename, caption, published = true, uploadRelayUrl = '', uploadRelaySecret = '' }
 ) {
+  if (isZernioPageId(fbPageId)) {
+    const publicUrl = await uploadBlobToZernio(pageToken, blob, filename || 'photo.jpg', blob?.type || 'image/jpeg');
+    return postViaZernio({
+      zernioAccountId: fbPageId,
+      apiKey: pageToken,
+      content: caption || '',
+      mediaItems: [{ type: 'image', url: publicUrl }],
+    });
+  }
   const version = getGraphVersion(env);
   const relayUrl = validateRelayUrl(uploadRelayUrl);
   const form = new FormData();
@@ -298,6 +309,26 @@ export async function postPhotoAlbumToPage(
       published: true,
       uploadRelayUrl,
       uploadRelaySecret,
+    });
+  }
+
+  if (isZernioPageId(fbPageId)) {
+    const mediaItems = [];
+    for (let i = 0; i < validPhotos.length; i++) {
+      const p = validPhotos[i];
+      const publicUrl = await uploadBlobToZernio(
+        pageToken,
+        p.blob,
+        p.filename || `photo_${i + 1}.jpg`,
+        p.blob?.type || 'image/jpeg'
+      );
+      mediaItems.push({ type: 'image', url: publicUrl });
+    }
+    return postViaZernio({
+      zernioAccountId: fbPageId,
+      apiKey: pageToken,
+      content: caption || '',
+      mediaItems,
     });
   }
 
@@ -382,6 +413,15 @@ export async function postVideoToPage(
   env,
   { fbPageId, pageToken, blob, filename, description, uploadRelayUrl = '', uploadRelaySecret = '' }
 ) {
+  if (isZernioPageId(fbPageId)) {
+    const publicUrl = await uploadBlobToZernio(pageToken, blob, filename || 'video.mp4', blob?.type || 'video/mp4');
+    return postViaZernio({
+      zernioAccountId: fbPageId,
+      apiKey: pageToken,
+      content: description || '',
+      mediaItems: [{ type: 'video', url: publicUrl }],
+    });
+  }
   const version = getGraphVersion(env);
   const relayUrl = validateRelayUrl(uploadRelayUrl);
   const form = new FormData();
@@ -437,6 +477,9 @@ export async function postVideoToPage(
 }
 
 export async function fetchRecentPagePosts(env, { fbPageId, pageToken }) {
+  if (isZernioPageId(fbPageId)) {
+    return [];
+  }
   const version = getGraphVersion(env);
   const headers = { Authorization: `Bearer ${pageToken}` };
 

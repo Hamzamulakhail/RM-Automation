@@ -53,6 +53,126 @@ function throwFbGraphError(res, data, cleanRelay) {
   throw err;
 }
 
+const ZERNIO_API_BASE = 'https://api.zernio.com/v2';
+
+function isZernioPageId(fbPageId) {
+  return String(fbPageId || '').startsWith('zernio:');
+}
+
+function extractZernioAccountId(fbPageId) {
+  const raw = String(fbPageId || '').trim();
+  return raw.startsWith('zernio:') ? raw.slice('zernio:'.length).trim() : raw;
+}
+
+async function uploadBlobToZernio({ apiKey, blob, filename, contentType }) {
+  const cleanKey = String(apiKey || '').trim();
+  const safeName = String(filename || 'media.bin').replace(/[^\w.\-]/g, '_') || 'media.bin';
+  const safeType = String(contentType || blob?.type || 'application/octet-stream').trim();
+
+  const startRes = await fetch(`${ZERNIO_API_BASE}/media/uploads`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cleanKey}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ filename: safeName, contentType: safeType }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const startData = await startRes.json().catch(() => ({}));
+  if (!startRes.ok) {
+    const msg = startData?.error?.message || startData?.message || startData?.error || `HTTP ${startRes.status}`;
+    const err = new Error(`Zernio #${startRes.status}: ${msg}`);
+    err.httpStatus = startRes.status;
+    err.nonRetriable = startRes.status === 401 || startRes.status === 403;
+    err.isFbError = true;
+    throw err;
+  }
+
+  const uploadUrl = startData?.uploadUrl || startData?.data?.uploadUrl || '';
+  const publicUrl = startData?.url || startData?.publicUrl || startData?.data?.url || startData?.data?.publicUrl || '';
+  const uploadId = startData?.uploadId || startData?.id || startData?.data?.uploadId || startData?.data?.id || '';
+  if (!uploadUrl || !publicUrl) {
+    throw new Error('Zernio did not return uploadUrl and public media URL');
+  }
+
+  const putRes = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': safeType },
+    body: blob,
+    signal: AbortSignal.timeout(180_000),
+  });
+  if (!putRes.ok) {
+    const errText = await putRes.text().catch(() => '');
+    throw new Error(`Zernio upload PUT HTTP ${putRes.status}: ${errText || 'failed'}`);
+  }
+
+  if (uploadId) {
+    const completeRes = await fetch(
+      `${ZERNIO_API_BASE}/media/uploads/${encodeURIComponent(String(uploadId))}/complete`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cleanKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: '{}',
+        signal: AbortSignal.timeout(25_000),
+      }
+    ).catch(() => null);
+    if (completeRes && completeRes.ok) {
+      const completeData = await completeRes.json().catch(() => ({}));
+      return String(completeData?.url || completeData?.publicUrl || completeData?.data?.url || publicUrl);
+    }
+    if (completeRes && completeRes.status !== 404 && completeRes.status !== 405) {
+      const errData = await completeRes.json().catch(() => ({}));
+      throw new Error(`Zernio finalize HTTP ${completeRes.status}: ${errData?.message || 'failed'}`);
+    }
+  }
+
+  return String(publicUrl);
+}
+
+async function postViaZernio({ zernioAccountId, apiKey, content = '', mediaItems = [] }) {
+  const res = await fetch(`${ZERNIO_API_BASE}/posts`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${String(apiKey || '').trim()}`,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      content: String(content || ''),
+      platforms: [{ platform: 'facebook', accountId: extractZernioAccountId(zernioAccountId) }],
+      publishNow: true,
+      ...(mediaItems.length ? { mediaItems } : {}),
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = data?.error?.message || data?.message || data?.error || `HTTP ${res.status}`;
+    const err = new Error(`Zernio #${res.status}: ${msg}`);
+    err.httpStatus = res.status;
+    err.isFbError = true;
+    err.nonRetriable = res.status === 401 || res.status === 403 || (res.status >= 400 && res.status < 500 && res.status !== 429);
+    throw err;
+  }
+  const post = data?.post || data?.data || data || {};
+  const platforms = Array.isArray(post?.platforms) ? post.platforms : [];
+  const fbRes = platforms.find((p) => String(p?.platform || '').toLowerCase() === 'facebook') || platforms[0];
+  if (fbRes && String(fbRes.status || '').toLowerCase() === 'failed') {
+    const err = new Error(`Zernio: ${fbRes.error || fbRes.errorMessage || 'Facebook rejected post'}`);
+    err.isFbError = true;
+    err.nonRetriable = true;
+    throw err;
+  }
+  return String(fbRes?.platformPostId || post?.id || post?._id || data?.jobId || data?.id || 'zernio-accepted');
+}
+
 async function uploadVideoToFacebook({
   fbPageId,
   pageToken,
@@ -64,6 +184,20 @@ async function uploadVideoToFacebook({
   uploadRelaySecret = '',
 }) {
   const blob = await fs.openAsBlob(fullPath, { type: 'video/mp4' });
+  if (isZernioPageId(fbPageId)) {
+    const publicUrl = await uploadBlobToZernio({
+      apiKey: pageToken,
+      blob,
+      filename,
+      contentType: 'video/mp4',
+    });
+    return postViaZernio({
+      zernioAccountId: fbPageId,
+      apiKey: pageToken,
+      content: description || '',
+      mediaItems: [{ type: 'video', url: publicUrl }],
+    });
+  }
   const form = new FormData();
   form.append('source', blob, filename);
   if (description) form.append('description', description);
@@ -114,6 +248,20 @@ async function uploadPhotoToFacebook({
   uploadRelaySecret = '',
 }) {
   const blob = await fs.openAsBlob(fullPath, { type: mimeType || 'image/jpeg' });
+  if (isZernioPageId(fbPageId)) {
+    const publicUrl = await uploadBlobToZernio({
+      apiKey: pageToken,
+      blob,
+      filename,
+      contentType: mimeType || 'image/jpeg',
+    });
+    return postViaZernio({
+      zernioAccountId: fbPageId,
+      apiKey: pageToken,
+      content: caption || '',
+      mediaItems: [{ type: 'image', url: publicUrl }],
+    });
+  }
   const form = new FormData();
   form.append('source', blob, filename);
   if (published === false) {
@@ -182,6 +330,26 @@ async function uploadPhotoAlbumToFacebook({
       published: true,
       uploadRelayUrl,
       uploadRelaySecret,
+    });
+  }
+
+  if (isZernioPageId(fbPageId)) {
+    const mediaItems = [];
+    for (const file of files.slice(0, 10)) {
+      const blob = await fs.openAsBlob(file.fullPath, { type: file.mimeType || 'image/jpeg' });
+      const publicUrl = await uploadBlobToZernio({
+        apiKey: pageToken,
+        blob,
+        filename: file.filename,
+        contentType: file.mimeType || 'image/jpeg',
+      });
+      mediaItems.push({ type: 'image', url: publicUrl });
+    }
+    return postViaZernio({
+      zernioAccountId: fbPageId,
+      apiKey: pageToken,
+      content: caption || '',
+      mediaItems,
     });
   }
 

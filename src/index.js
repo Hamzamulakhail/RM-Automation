@@ -21,6 +21,10 @@ import {
   validateRelayUrl,
 } from './facebook.js';
 import {
+  fetchZernioFacebookPages,
+  formatZernioPageId,
+} from './zernio.js';
+import {
   claimGithubRepostJob,
   completeGithubRepostJob,
   detectRepostPlatform,
@@ -992,9 +996,67 @@ async function handleListAccounts(env, auth) {
 async function handleManualAccount(request, env, auth) {
   const body = await readJsonBody(request);
   const rawToken = typeof body?.token === 'string' ? body.token.trim() : '';
-  const mode = body?.mode === 'page' ? 'page' : 'user';
+  const rawLabel = typeof body?.label === 'string' ? body.label.trim().slice(0, 80) : '';
+  const mode = body?.mode === 'page' ? 'page' : body?.mode === 'zernio' ? 'zernio' : 'user';
   if (!rawToken) {
-    return errorResponse('Access token is required', 400);
+    return errorResponse(mode === 'zernio' ? 'Zernio API key is required' : 'Access token is required', 400);
+  }
+
+  if (mode === 'zernio') {
+    let fbPages;
+    try {
+      fbPages = await fetchZernioFacebookPages(rawToken);
+    } catch (err) {
+      return errorResponse(`Zernio API key verification failed: ${err.message}`, 400);
+    }
+
+    const keyHash = await sha256Hex(rawToken);
+    const syntheticAccId = `lic${auth.licenseId || 0}:zernio:${keyHash.slice(0, 16)}`;
+    const existingAcc = await env.DB.prepare(`SELECT id, license_id FROM accounts WHERE fb_user_id = ?`)
+      .bind(syntheticAccId)
+      .first();
+    if (existingAcc && (existingAcc.license_id ?? null) !== (auth.licenseId ?? null)) {
+      return errorResponse('This Zernio API key is already connected under another license.', 409);
+    }
+
+    const displayName =
+      rawLabel ||
+      (fbPages.length === 1
+        ? `Zernio · ${fbPages[0].name}`
+        : `Zernio API (${keyHash.slice(0, 6)})`);
+    const nowIso = new Date().toISOString();
+    const encrypted = await encryptText(rawToken, env.ENCRYPTION_KEY);
+
+    await env.DB.prepare(
+      `INSERT INTO accounts (fb_user_id, license_id, token_kind, name, encrypted_token, token_expires_at, status, last_error, created_at, updated_at)
+       VALUES (?, ?, 'zernio', ?, ?, NULL, 'active', NULL, ?, ?)
+       ON CONFLICT(fb_user_id) DO UPDATE SET
+         name = excluded.name,
+         token_kind = 'zernio',
+         encrypted_token = excluded.encrypted_token,
+         status = 'active',
+         last_error = NULL,
+         updated_at = excluded.updated_at`
+    )
+      .bind(syntheticAccId, auth.licenseId, displayName, encrypted, nowIso, nowIso)
+      .run();
+
+    const account = await env.DB.prepare(
+      `SELECT id, fb_user_id, name, token_kind, token_expires_at, status, last_error, created_at, updated_at
+       FROM accounts WHERE fb_user_id = ?`
+    )
+      .bind(syntheticAccId)
+      .first();
+
+    await logEvent(env.DB, {
+      licenseId: auth.licenseId,
+      level: 'info',
+      eventType: 'zernio_account_connected',
+      message: `Connected Zernio workspace "${displayName}" (${fbPages.length} Facebook Page(s) found)`,
+      details: { accountId: account?.id, pageCount: fbPages.length },
+    });
+
+    return jsonResponse({ mode: 'zernio', account, pageCount: fbPages.length });
   }
 
   let finalToken = rawToken;
@@ -1154,6 +1216,27 @@ async function handleCheckAccount(env, auth, accountId) {
   const nowIso = new Date().toISOString();
   try {
     const token = await decryptText(row.encrypted_token, env.ENCRYPTION_KEY);
+    if (row.token_kind === 'zernio') {
+      const zPages = await fetchZernioFacebookPages(token);
+      const stmts = [
+        env.DB.prepare(
+          `UPDATE accounts SET status = 'active', last_error = NULL, updated_at = ? WHERE id = ?`
+        ).bind(nowIso, accountId),
+      ];
+      for (const p of zPages) {
+        stmts.push(
+          env.DB.prepare(
+            `UPDATE pages SET status = CASE WHEN status = 'needs_attention' THEN 'active' ELSE status END,
+                              name = ?,
+                              picture_url = COALESCE(NULLIF(?, ''), picture_url),
+                              last_error = NULL, updated_at = ?
+             WHERE account_id = ? AND fb_page_id = ?`
+          ).bind(p.name, p.picture_url || '', nowIso, accountId, formatZernioPageId(p.id))
+        );
+      }
+      await env.DB.batch(stmts);
+      return jsonResponse({ ok: true, status: 'active', name: row.name, pageCount: zPages.length });
+    }
     const kind = row.token_kind === 'page_direct' ? 'page' : 'user';
     const identity = await fetchTokenIdentity(env, token, kind);
 
@@ -1233,6 +1316,31 @@ async function handleAccountFbPages(env, auth, accountId) {
       });
     }
 
+    if (row.token_kind === 'zernio') {
+      const zPages = await fetchZernioFacebookPages(token);
+      const scope = licenseScopeSql('license_id', auth.licenseId);
+      const existingRes = await env.DB.prepare(`SELECT id, fb_page_id FROM pages WHERE ${scope.sql}`)
+        .bind(...scope.params)
+        .all();
+      const existingMap = new Map();
+      for (const p of existingRes.results || []) {
+        existingMap.set(p.fb_page_id, p.id);
+      }
+      return jsonResponse({
+        pages: zPages.map((p) => {
+          const prefixedId = formatZernioPageId(p.id);
+          return {
+            fb_page_id: prefixedId,
+            name: p.name,
+            picture_url: p.picture_url || '',
+            tasks: [],
+            alreadyAdded: existingMap.has(prefixedId),
+            existingPageId: existingMap.get(prefixedId) || null,
+          };
+        }),
+      });
+    }
+
     const fbPages = await fetchUserPages(env, token);
     const scope = licenseScopeSql('license_id', auth.licenseId);
     const existingRes = await env.DB.prepare(`SELECT id, fb_page_id FROM pages WHERE ${scope.sql}`)
@@ -1274,7 +1382,17 @@ async function handleAddAccountPages(request, env, auth, accountId) {
   const userToken = await decryptText(account.encrypted_token, env.ENCRYPTION_KEY);
 
   let matched = [];
-  if (account.token_kind === 'page_direct') {
+  if (account.token_kind === 'zernio') {
+    const zPages = await fetchZernioFacebookPages(userToken);
+    matched = zPages
+      .map((p) => ({
+        id: formatZernioPageId(p.id),
+        name: p.name,
+        picture_url: p.picture_url || '',
+        access_token: userToken,
+      }))
+      .filter((p) => selectedSet.has(p.id));
+  } else if (account.token_kind === 'page_direct') {
     const pageInfo = await fetchTokenIdentity(env, userToken, 'page');
     if (selectedSet.has(pageInfo.id)) {
       matched = [{ id: pageInfo.id, name: pageInfo.name, picture_url: pageInfo.pictureUrl || '', access_token: userToken }];

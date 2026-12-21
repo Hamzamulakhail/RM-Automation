@@ -1572,13 +1572,15 @@ function bindEvents() {
     }
   });
 
-  // 2-Mode Facebook Token Form — always opens Content Source chooser on new page
+  // 3-Mode Account / Page / Zernio API Form
   document.getElementById('manualTokenForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const inputEl = document.getElementById('manualTokenInput');
+    const labelEl = document.getElementById('manualAccountLabelInput');
     const token = inputEl.value.trim();
+    const label = labelEl ? labelEl.value.trim() : '';
     if (!token) {
-      state.manualTokenError = t('manualTokenRequired');
+      state.manualTokenError = t(state.tokenMode === 'zernio' ? 'zernioKeyRequired' : 'manualTokenRequired');
       render();
       return;
     }
@@ -1588,13 +1590,18 @@ function bindEvents() {
     try {
       const res = await api('/api/accounts/manual', {
         method: 'POST',
-        body: JSON.stringify({ token, mode: state.tokenMode }),
+        body: JSON.stringify({ token, mode: state.tokenMode, ...(label ? { label } : {}) }),
       });
       await loadAllData();
       if (res.mode === 'page') {
         showToast(t('pageConnectedSuccess', { name: res.page?.name || '' }));
         if (res.page?.id) {
           await openDrawer(res.page.id, 'source');
+        }
+      } else if (res.mode === 'zernio') {
+        showToast(t('zernioConnectedSuccess', { n: res.pageCount || 0 }));
+        if (res.account?.id && Number(res.pageCount || 0) > 0) {
+          await openPickPagesModal(res.account.id);
         }
       } else if (res.account?.id) {
         await openPickPagesModal(res.account.id);
@@ -1706,11 +1713,11 @@ function bindEvents() {
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else if (action === 'set-token-mode') {
-        state.tokenMode = el.dataset.val === 'page' ? 'page' : 'user';
+        state.tokenMode = el.dataset.val === 'page' ? 'page' : el.dataset.val === 'zernio' ? 'zernio' : 'user';
         state.manualTokenError = '';
         render();
       } else if (action === 'prepare-update-token') {
-        state.tokenMode = el.dataset.mode === 'page' ? 'page' : 'user';
+        state.tokenMode = el.dataset.mode === 'page' ? 'page' : el.dataset.mode === 'zernio' ? 'zernio' : 'user';
         state.manualTokenError = '';
         render();
         window.scrollTo({ top: 0, behavior: 'smooth' });
