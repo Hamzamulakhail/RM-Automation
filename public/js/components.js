@@ -645,7 +645,7 @@ export function renderPagesDirectory(
                               <div class="min-w-0 flex-1">
                                 <strong class="row-title">${esc(p.name)}</strong>
                                 <div class="muted small-text ltr tabular">
-                                  <span>${esc(p.account_name)}</span> · <span>${esc(p.timezone)}</span> · <span class="tone-${esc(srcInfo.tone)}"><strong>${esc(srcInfo.chipText)}</strong></span> · <span>${metrics.posted}/${metrics.total} ${esc(t('kpiPostedShort'))}</span> · <span>${esc(nextLabel)}</span>
+                                  <span>${esc(p.account_name)}</span><span class="hide-sm"> · ${esc(p.timezone)}</span> · <span class="tone-${esc(srcInfo.tone)}"><strong>${esc(srcInfo.chipText)}</strong></span> · <span>${metrics.posted}/${metrics.total} ${esc(t('kpiPostedShort'))}</span> · <span>${esc(nextLabel)}</span>
                                 </div>
                                 ${activeError ? `<div class="field-error small-text">${esc(activeError)}</div>` : ''}
                               </div>

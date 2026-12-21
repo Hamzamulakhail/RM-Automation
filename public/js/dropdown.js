@@ -110,6 +110,7 @@ function openCustomSelect(selectEl, triggerBtn) {
     isCompact,
     isRtl,
     title,
+    openedAtWidth: window.innerWidth,
   };
 
   triggerBtn.setAttribute('aria-expanded', 'true');
@@ -161,7 +162,14 @@ function buildOptionsMarkup(s, emptyText) {
 
 function bindOptionClicks(portal) {
   portal.querySelectorAll('.cs-option').forEach((btn) => {
-    btn.addEventListener('click', () => commitSelection(btn.dataset.csValue));
+    btn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      commitSelection(btn.dataset.csValue);
+    });
   });
 }
 
@@ -177,6 +185,58 @@ function updatePortalListOnly() {
   const emptyText = lang === 'en' ? 'No matches' : 'پایله ونه موندل شوه';
   listEl.innerHTML = buildOptionsMarkup(activeSession, emptyText);
   bindOptionClicks(portal);
+}
+
+function positionDesktopPopover(portal, s) {
+  const popEl = portal.querySelector('.cs-popover');
+  if (!popEl || !s.trigger || !document.body.contains(s.trigger)) return false;
+
+  const rect = s.trigger.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return false;
+
+  const minW = Math.max(rect.width, s.isCompact ? 96 : 220);
+  const maxW = Math.min(window.innerWidth - 24, Math.max(minW, 380));
+  const spaceBelow = window.innerHeight - rect.bottom - 14;
+  const spaceAbove = rect.top - 14;
+  const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+  const availH = Math.max(150, Math.min(340, openUp ? spaceAbove : spaceBelow));
+
+  const docDirRtl = document.documentElement.dir === 'rtl';
+  let leftPos = docDirRtl ? rect.right - maxW : rect.left;
+  if (leftPos < 12) leftPos = 12;
+  if (leftPos + maxW > window.innerWidth - 12) leftPos = window.innerWidth - maxW - 12;
+
+  popEl.classList.toggle('open-up', openUp);
+  popEl.classList.toggle('open-down', !openUp);
+  popEl.style.left = `${Math.round(leftPos)}px`;
+  if (openUp) {
+    popEl.style.top = '';
+    popEl.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`;
+  } else {
+    popEl.style.bottom = '';
+    popEl.style.top = `${Math.round(rect.bottom + 6)}px`;
+  }
+  popEl.style.minWidth = `${Math.round(minW)}px`;
+  popEl.style.maxWidth = `${Math.round(maxW)}px`;
+
+  const listBox = portal.querySelector('.cs-list');
+  if (listBox) {
+    listBox.style.maxHeight = `${Math.round(availH - (s.searchable ? 48 : 12))}px`;
+  }
+  return true;
+}
+
+function scrollSelectedInsideList(listEl, selBtn) {
+  if (!listEl || !selBtn) return;
+  const top = selBtn.offsetTop;
+  const bottom = top + selBtn.offsetHeight;
+  const viewTop = listEl.scrollTop;
+  const viewBottom = viewTop + listEl.clientHeight;
+  if (top < viewTop) {
+    listEl.scrollTop = Math.max(0, top - 8);
+  } else if (bottom > viewBottom) {
+    listEl.scrollTop = Math.max(0, bottom - listEl.clientHeight + 8);
+  }
 }
 
 function renderPortal() {
@@ -207,22 +267,9 @@ function renderPortal() {
       </div>
     `;
   } else {
-    const rect = s.trigger.getBoundingClientRect();
-    const minW = Math.max(rect.width, s.isCompact ? 96 : 220);
-    const maxW = Math.min(window.innerWidth - 24, Math.max(minW, 380));
-    const spaceBelow = window.innerHeight - rect.bottom - 14;
-    const spaceAbove = rect.top - 14;
-    const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
-    const availH = Math.max(150, Math.min(340, openUp ? spaceAbove : spaceBelow));
-
-    const docDirRtl = document.documentElement.dir === 'rtl';
-    let leftPos = docDirRtl ? rect.right - maxW : rect.left;
-    if (leftPos < 12) leftPos = 12;
-    if (leftPos + maxW > window.innerWidth - 12) leftPos = window.innerWidth - maxW - 12;
-
     portal.innerHTML = `
       <div
-        class="cs-popover ${openUp ? 'open-up' : 'open-down'} ${s.isCompact ? 'cs-popover-compact' : ''}"
+        class="cs-popover open-down ${s.isCompact ? 'cs-popover-compact' : ''}"
         role="dialog"
       >
         ${
@@ -233,34 +280,40 @@ function renderPortal() {
         <div class="cs-list" role="listbox">${listHtml}</div>
       </div>
     `;
-    const popEl = portal.querySelector('.cs-popover');
-    if (popEl) {
-      popEl.style.left = `${Math.round(leftPos)}px`;
-      if (openUp) popEl.style.bottom = `${Math.round(window.innerHeight - rect.top + 6)}px`;
-      else popEl.style.top = `${Math.round(rect.bottom + 6)}px`;
-      popEl.style.minWidth = `${Math.round(minW)}px`;
-      popEl.style.maxWidth = `${Math.round(maxW)}px`;
-    }
-    const listBox = portal.querySelector('.cs-list');
-    if (listBox) {
-      listBox.style.maxHeight = `${Math.round(availH - (s.searchable ? 48 : 12))}px`;
-    }
+    positionDesktopPopover(portal, s);
   }
 
   const listEl = portal.querySelector('.cs-list');
   const selBtn = portal.querySelector('.cs-option.selected') || portal.querySelector('.cs-option.highlighted');
   if (selBtn && listEl) {
-    selBtn.scrollIntoView({ block: 'nearest' });
+    scrollSelectedInsideList(listEl, selBtn);
   }
 
   portal.querySelector('#csBackdrop')?.addEventListener('click', (e) => {
+    e.stopPropagation();
     if (e.target.id === 'csBackdrop') closeAllCustomSelects();
   });
-  portal.querySelector('#csCloseSheetBtn')?.addEventListener('click', closeAllCustomSelects);
+  portal.querySelector('#csCloseSheetBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeAllCustomSelects();
+  });
+  portal.querySelector('.cs-popover')?.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+  });
+  portal.querySelector('.cs-popover')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+  portal.querySelector('.cs-sheet')?.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+  });
 
   const searchInp = portal.querySelector('#csSearchInput');
   if (searchInp && !s.isMobile) {
-    searchInp.focus();
+    try {
+      searchInp.focus({ preventScroll: true });
+    } catch {
+      searchInp.focus();
+    }
   }
   if (searchInp) {
     searchInp.addEventListener('input', (e) => {
@@ -326,8 +379,28 @@ function bindGlobalListeners() {
     }
   });
 
+  document.addEventListener(
+    'scroll',
+    (e) => {
+      if (!activeSession || activeSession.isMobile) return;
+      const portal = document.getElementById('csPortal');
+      if (portal && e.target instanceof Node && portal.contains(e.target)) return;
+      if (portal) positionDesktopPopover(portal, activeSession);
+    },
+    true
+  );
+
   window.addEventListener('resize', () => {
-    if (activeSession) closeAllCustomSelects();
+    if (!activeSession) return;
+    const nowMobile = window.innerWidth <= 900;
+    if (nowMobile !== activeSession.isMobile) {
+      closeAllCustomSelects();
+      return;
+    }
+    if (!activeSession.isMobile) {
+      const portal = document.getElementById('csPortal');
+      if (portal) positionDesktopPopover(portal, activeSession);
+    }
   });
 }
 

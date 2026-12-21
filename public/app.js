@@ -1095,11 +1095,28 @@ function renderPagesTab() {
   );
 }
 
+let lastRenderedContextKey = '';
+
 function render() {
   stopFlowAnimation();
   applyPreferences();
   closeAllCustomSelects();
   const root = document.getElementById('app');
+
+  const contextKey = [
+    state.authenticated ? '1' : '0',
+    state.tab,
+    state.drawer?.page?.id || '',
+    state.drawer?.tab || '',
+    state.repostWizard?.open ? `wiz:${state.repostWizard.step}` : '',
+    state.modal?.type || '',
+  ].join('|');
+  const preserveScroll = contextKey === lastRenderedContextKey;
+  const savedWinScroll = preserveScroll ? window.scrollY : 0;
+  const savedMbScroll = preserveScroll ? (document.querySelector('.mb')?.scrollTop || 0) : 0;
+  const savedDrawerScroll = preserveScroll ? (document.querySelector('.drawer-body')?.scrollTop || 0) : 0;
+  const savedNavScroll = document.querySelector('.nav')?.scrollTop || 0;
+  lastRenderedContextKey = contextKey;
 
   if (state.checkingAuth) {
     document.body.classList.remove('is-modal-open');
@@ -1280,6 +1297,24 @@ function render() {
   bindEvents();
   enhanceCustomSelects();
   startFlowAnimation();
+
+  if (savedNavScroll) {
+    const navEl = document.querySelector('.nav');
+    if (navEl) navEl.scrollTop = savedNavScroll;
+  }
+  if (preserveScroll) {
+    if (savedMbScroll) {
+      const mbEl = document.querySelector('.mb');
+      if (mbEl) mbEl.scrollTop = savedMbScroll;
+    }
+    if (savedDrawerScroll) {
+      const drEl = document.querySelector('.drawer-body');
+      if (drEl) drEl.scrollTop = savedDrawerScroll;
+    }
+    if (savedWinScroll > 0 && Math.abs(window.scrollY - savedWinScroll) > 2) {
+      window.scrollTo({ top: savedWinScroll, behavior: 'instant' });
+    }
+  }
 }
 
 function switchTab(nextTab) {
