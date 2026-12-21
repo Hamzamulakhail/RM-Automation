@@ -1317,23 +1317,48 @@ function render() {
   }
 }
 
-function switchTab(nextTab) {
-  if ((nextTab === 'servers' || nextTab === 'licenses') && state.role !== 'admin') {
-    nextTab = 'dashboard';
-  }
-  const alreadySame = state.tab === nextTab && !state.moreSheetOpen && !state.palette.open;
-  state.tab = nextTab;
-  state.moreSheetOpen = false;
-  state.palette.open = false;
+const VALID_TABS = new Set(['dashboard', 'posts', 'accounts', 'pages', 'servers', 'repost', 'licenses', 'logs', 'settings']);
+const LAST_TAB_STORAGE_KEY = 'rm_last_tab';
 
-  // Render immediately (0ms sidebar response) — never block tab switch on API round-trips
-  if (!alreadySame) {
-    render();
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  }
+function parseTabName(raw) {
+  const clean = String(raw || '').replace(/^#\/?/, '').trim().toLowerCase();
+  return VALID_TABS.has(clean) ? clean : '';
+}
 
-  // Refresh latest data silently in the background
-  const targetTab = nextTab;
+function saveLastTab(tab) {
+  try {
+    if (VALID_TABS.has(tab)) localStorage.setItem(LAST_TAB_STORAGE_KEY, tab);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function readSavedTab() {
+  try {
+    return parseTabName(localStorage.getItem(LAST_TAB_STORAGE_KEY));
+  } catch {
+    return '';
+  }
+}
+
+function syncTabUrl(tab, { replace = false } = {}) {
+  const targetHash = tab === 'dashboard' ? '' : `#${tab}`;
+  const targetUrl = `${window.location.pathname}${targetHash}`;
+  if (`${window.location.pathname}${window.location.hash}` === targetUrl && !window.location.search) {
+    return;
+  }
+  try {
+    if (replace) {
+      window.history.replaceState({ tab }, '', targetUrl);
+    } else {
+      window.history.pushState({ tab }, '', targetUrl);
+    }
+  } catch {
+    // Ignore restricted history API contexts
+  }
+}
+
+function refreshTabDataInBackground(targetTab) {
   if (targetTab === 'posts') {
     loadPosts()
       .then(() => { if (state.tab === targetTab) render(); })
@@ -1356,6 +1381,33 @@ function switchTab(nextTab) {
       })
       .catch(() => {});
   }
+}
+
+function switchTab(nextTab, { fromHistory = false } = {}) {
+  if (!VALID_TABS.has(nextTab)) {
+    nextTab = 'dashboard';
+  }
+  if ((nextTab === 'servers' || nextTab === 'licenses') && state.role !== 'admin') {
+    nextTab = 'dashboard';
+  }
+  const alreadySame = state.tab === nextTab && !state.moreSheetOpen && !state.palette.open;
+  state.tab = nextTab;
+  state.moreSheetOpen = false;
+  state.palette.open = false;
+
+  saveLastTab(nextTab);
+  if (!fromHistory) {
+    syncTabUrl(nextTab, { replace: alreadySame });
+  }
+
+  // Render immediately (0ms sidebar response) — never block tab switch on API round-trips
+  if (!alreadySame) {
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  // Refresh latest data silently in the background
+  refreshTabDataInBackground(nextTab);
 }
 
 async function triggerInstallPwa() {
@@ -2904,17 +2956,33 @@ async function init() {
   applyPreferences();
   registerPwaHooks();
   const url = new URL(window.location.href);
-  const tabParam = url.searchParams.get('tab');
+  const tabParam = parseTabName(url.searchParams.get('tab'));
+  const hashTab = parseTabName(window.location.hash);
+  const savedTab = readSavedTab();
   const fbError = url.searchParams.get('fb_error');
   const googleConnected = url.searchParams.get('google_connected');
   const googleError = url.searchParams.get('google_error');
 
-  if (tabParam && ['dashboard', 'posts', 'accounts', 'pages', 'servers', 'repost', 'licenses', 'logs', 'settings'].includes(tabParam)) {
-    state.tab = tabParam;
-  }
+  state.tab = tabParam || hashTab || savedTab || 'dashboard';
   if (fbError) state.fbOAuthBanner = fbError;
   if (googleConnected === '1') state.googleBanner = t('googleConnectedSuccess');
   if (googleError) state.googleError = googleError;
+
+  window.addEventListener('popstate', (e) => {
+    if (!state.authenticated) return;
+    const target = parseTabName(e.state?.tab) || parseTabName(window.location.hash) || 'dashboard';
+    if (target !== state.tab) {
+      switchTab(target, { fromHistory: true });
+    }
+  });
+
+  window.addEventListener('hashchange', () => {
+    if (!state.authenticated) return;
+    const target = parseTabName(window.location.hash) || 'dashboard';
+    if (target !== state.tab) {
+      switchTab(target, { fromHistory: true });
+    }
+  });
 
   try {
     const sess = await api('/api/session');
@@ -2932,13 +3000,16 @@ async function init() {
     if ((state.tab === 'licenses' || state.tab === 'servers') && state.role !== 'admin') {
       state.tab = 'dashboard';
     }
+    saveLastTab(state.tab);
+    syncTabUrl(state.tab, { replace: true });
     state.initialLoading = true;
     render();
-    await loadAllData().catch((e) => showToast(e.message));
+    const loads = [loadAllData()];
+    if (state.tab === 'posts') loads.push(loadPosts().catch(() => {}));
+    else if (state.tab === 'logs') loads.push(loadEvents().catch(() => {}));
+    await Promise.all(loads).catch((e) => showToast(e.message));
     state.initialLoading = false;
-  }
-
-  if (fbError || googleConnected || googleError || tabParam) {
+  } else if (fbError || googleConnected || googleError || tabParam) {
     window.history.replaceState({}, '', '/');
   }
 
