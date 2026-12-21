@@ -1321,23 +1321,41 @@ function switchTab(nextTab) {
   if ((nextTab === 'servers' || nextTab === 'licenses') && state.role !== 'admin') {
     nextTab = 'dashboard';
   }
-  withViewTransition(async () => {
-    state.tab = nextTab;
-    state.moreSheetOpen = false;
-    state.palette.open = false;
-    if (nextTab === 'posts') {
-      await loadPosts().catch((e) => showToast(e.message));
-    } else if (nextTab === 'logs') {
-      await loadEvents().catch((e) => showToast(e.message));
-    } else if (nextTab === 'repost') {
-      await loadRepostSources().catch((e) => showToast(e.message));
-    } else if (nextTab === 'servers' && state.role === 'admin') {
-      const eng = await api('/api/repost/engine').catch(() => null);
-      if (eng) applyRepostEngineToState(eng);
-    }
+  const alreadySame = state.tab === nextTab && !state.moreSheetOpen && !state.palette.open;
+  state.tab = nextTab;
+  state.moreSheetOpen = false;
+  state.palette.open = false;
+
+  // Render immediately (0ms sidebar response) — never block tab switch on API round-trips
+  if (!alreadySame) {
     render();
     window.scrollTo({ top: 0, behavior: 'instant' });
-  });
+  }
+
+  // Refresh latest data silently in the background
+  const targetTab = nextTab;
+  if (targetTab === 'posts') {
+    loadPosts()
+      .then(() => { if (state.tab === targetTab) render(); })
+      .catch((e) => showToast(e.message));
+  } else if (targetTab === 'logs') {
+    loadEvents()
+      .then(() => { if (state.tab === targetTab) render(); })
+      .catch((e) => showToast(e.message));
+  } else if (targetTab === 'repost') {
+    loadRepostSources()
+      .then(() => { if (state.tab === targetTab) render(); })
+      .catch((e) => showToast(e.message));
+  } else if (targetTab === 'servers' && state.role === 'admin') {
+    api('/api/repost/engine')
+      .then((eng) => {
+        if (eng) {
+          applyRepostEngineToState(eng);
+          if (state.tab === targetTab) render();
+        }
+      })
+      .catch(() => {});
+  }
 }
 
 async function triggerInstallPwa() {

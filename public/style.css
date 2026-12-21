@@ -109,15 +109,18 @@ button, input, select, textarea {
   border: 0;
   background: none;
   color: inherit;
+  -webkit-tap-highlight-color: transparent;
 }
 
-button, select {
+button, select, a, label {
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 a {
   color: inherit;
   text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 svg {
@@ -126,6 +129,164 @@ svg {
 
 [hidden], .is-hidden {
   display: none !important;
+}
+
+/* ==========================================================================
+   Living Automation Background Layer (Desktop + Mobile, 60fps GPU-only)
+   ========================================================================== */
+#app {
+  position: relative;
+  z-index: 1;
+}
+
+.auto-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+}
+
+.auto-bg-grid {
+  position: absolute;
+  inset: -48px;
+  background-image:
+    radial-gradient(circle, color-mix(in srgb, var(--ac) 32%, transparent) 1.15px, transparent 1.15px),
+    linear-gradient(to right, color-mix(in srgb, var(--ln) 28%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--ln) 28%, transparent) 1px, transparent 1px);
+  background-size: 48px 48px, 96px 96px, 96px 96px;
+  opacity: 0.42;
+  mask-image: radial-gradient(ellipse 85% 78% at 50% 35%, #000 32%, transparent 96%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 78% at 50% 35%, #000 32%, transparent 96%);
+  animation: autoGridDrift 28s linear infinite;
+  will-change: transform;
+}
+
+html[data-resolved-theme="light"] .auto-bg-grid {
+  opacity: 0.34;
+}
+
+@keyframes autoGridDrift {
+  0% { transform: translate3d(0, 0, 0); }
+  100% { transform: translate3d(48px, 48px, 0); }
+}
+
+.auto-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  opacity: 0.24;
+  will-change: transform, opacity;
+}
+
+html[data-resolved-theme="light"] .auto-orb {
+  opacity: 0.16;
+  filter: blur(82px);
+}
+
+.auto-orb-a {
+  width: min(520px, 78vw);
+  height: min(520px, 78vw);
+  top: -140px;
+  inset-inline-end: -100px;
+  background: radial-gradient(circle, var(--ac) 0%, transparent 70%);
+  animation: orbFloatA 18s ease-in-out infinite alternate;
+}
+
+.auto-orb-b {
+  width: min(460px, 72vw);
+  height: min(460px, 72vw);
+  bottom: -150px;
+  inset-inline-start: -80px;
+  background: radial-gradient(circle, var(--gr) 0%, transparent 70%);
+  animation: orbFloatB 22s ease-in-out infinite alternate;
+}
+
+.auto-orb-c {
+  width: min(360px, 60vw);
+  height: min(360px, 60vw);
+  top: 42%;
+  inset-inline-start: 42%;
+  background: radial-gradient(circle, var(--bl) 0%, transparent 72%);
+  opacity: 0.13;
+  animation: orbFloatC 26s ease-in-out infinite alternate;
+}
+
+@keyframes orbFloatA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-44px, 52px, 0) scale(1.12); }
+}
+
+@keyframes orbFloatB {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(52px, -46px, 0) scale(1.08); }
+}
+
+@keyframes orbFloatC {
+  0% { transform: translate3d(-30px, 20px, 0) scale(0.95); }
+  100% { transform: translate3d(40px, -36px, 0) scale(1.1); }
+}
+
+.auto-beam {
+  position: absolute;
+  border-radius: 99px;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.auto-beam-h1,
+.auto-beam-h2 {
+  left: -220px;
+  width: 220px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ac2) 78%, transparent), var(--gr), transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--ac) 50%, transparent);
+}
+
+.auto-beam-h1 {
+  top: 24%;
+  animation: beamRunH 11s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.auto-beam-h2 {
+  top: 68%;
+  animation: beamRunH 15s cubic-bezier(0.4, 0, 0.2, 1) 4.5s infinite;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bl) 82%, transparent), var(--ac2), transparent);
+}
+
+.auto-beam-v1,
+.auto-beam-v2 {
+  top: -180px;
+  width: 2px;
+  height: 180px;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--gr) 75%, transparent), var(--bl), transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--gr) 45%, transparent);
+}
+
+.auto-beam-v1 {
+  left: 28%;
+  animation: beamRunV 14s cubic-bezier(0.4, 0, 0.2, 1) 2s infinite;
+}
+
+.auto-beam-v2 {
+  left: 74%;
+  animation: beamRunV 18s cubic-bezier(0.4, 0, 0.2, 1) 7s infinite;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--ac2) 75%, transparent), var(--ac), transparent);
+}
+
+@keyframes beamRunH {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  10% { opacity: 0.55; }
+  65% { opacity: 0.45; }
+  85%, 100% { transform: translate3d(calc(100vw + 280px), 0, 0); opacity: 0; }
+}
+
+@keyframes beamRunV {
+  0% { transform: translate3d(0, 0, 0); opacity: 0; }
+  12% { opacity: 0.48; }
+  70% { opacity: 0.36; }
+  88%, 100% { transform: translate3d(0, calc(100vh + 240px), 0); opacity: 0; }
 }
 
 /* Complete :focus-visible keyboard navigation ring */
@@ -605,9 +766,7 @@ html[dir="rtl"] .nb.on {
 .main {
   min-width: 0;
   position: relative;
-  background:
-    radial-gradient(640px 260px at 88% -80px, color-mix(in srgb, var(--ac) 10%, transparent), transparent 70%),
-    radial-gradient(520px 240px at 12% 0px, color-mix(in srgb, var(--bl) 7%, transparent), transparent 72%);
+  background: transparent;
 }
 
 .top {
@@ -913,7 +1072,9 @@ html[dir="rtl"] .nb.on {
   overflow: hidden;
   border: 1px solid var(--ln);
   border-radius: var(--r);
-  background: var(--card);
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .card-pad { padding: 20px; }
@@ -2500,6 +2661,12 @@ textarea.input, textarea.field-input {
   background: rgba(0, 0, 0, 0.64);
   backdrop-filter: blur(9px);
   -webkit-backdrop-filter: blur(9px);
+  animation: fadeInBackdrop 0.18s ease both;
+}
+
+@keyframes fadeInBackdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .modal, .modal-card {
@@ -2509,10 +2676,16 @@ textarea.input, textarea.field-input {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--ln2);
+  border: 1px solid color-mix(in srgb, var(--ac) 18%, var(--ln2));
   border-radius: var(--r);
   background: var(--card);
   box-shadow: var(--sh);
+  animation: modalSpringIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes modalSpringIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .modal-card {
@@ -2695,6 +2868,7 @@ textarea.input, textarea.field-input {
   backdrop-filter: blur(5px);
   display: flex;
   justify-content: flex-end;
+  animation: fadeInBackdrop 0.18s ease both;
 }
 
 .drawer {
@@ -2705,6 +2879,21 @@ textarea.input, textarea.field-input {
   box-shadow: var(--sh);
   display: flex;
   flex-direction: column;
+  animation: drawerSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes drawerSlideIn {
+  from { opacity: 0.4; transform: translateX(36px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+html[dir="rtl"] .drawer {
+  animation-name: drawerSlideInRtl;
+}
+
+@keyframes drawerSlideInRtl {
+  from { opacity: 0.4; transform: translateX(-36px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 .drawer-header {
@@ -4016,6 +4205,158 @@ textarea.input, textarea.field-input {
 @media (max-width: 640px) {
   .hide-sm { display: none !important; }
 
+  /* Subtle mobile-optimized header & action buttons */
+  .top {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .top-title {
+    font-size: 15px;
+  }
+  .top #langToggleBtn {
+    padding: 0 10px;
+    font-size: 12.5px;
+    gap: 5px;
+  }
+  .vh-r {
+    display: flex;
+    width: 100%;
+    gap: 8px;
+  }
+  .vh-r > .btn,
+  .vh-r > a.btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+
+  /* Native App Segmented Control (Account Token / Page Token / Zernio API) */
+  .seg-group {
+    width: 100%;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 4px;
+  }
+  .seg-btn {
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 4px;
+    font-size: 11.5px;
+    line-height: 1.2;
+    min-height: 54px;
+    border-radius: 10px;
+  }
+  .seg-btn .icon {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+  }
+
+  /* Stack input + submit buttons cleanly full-width on phone forms */
+  #manualTokenForm .row-start,
+  #createLicenseForm .row-start,
+  #serverForm .row-start,
+  #repostEngineForm .row-start,
+  .drawer-sticky-footer,
+  .mf {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #manualTokenForm .row-start > .btn,
+  #createLicenseForm .row-start > .btn,
+  #serverForm .row-start > .btn,
+  #repostEngineForm .row-start > .btn,
+  .drawer-sticky-footer > .btn,
+  .mf > .btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .mf > .ml {
+    margin-inline-start: 0 !important;
+  }
+
+  /* Native Mobile App Bottom Sheet for Modals & Full-Screen Drawer */
+  .ov, .modal-backdrop {
+    padding: 0;
+    place-items: end stretch;
+  }
+  .modal, .modal-card {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 92dvh;
+    border-radius: 22px 22px 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    animation: csSheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .drawer {
+    width: 100vw;
+    border-inline-start: 0;
+  }
+  .drawer-body {
+    padding: 14px;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+  .drawer-tabs {
+    padding: 8px 12px;
+    gap: 5px;
+    scrollbar-width: none;
+  }
+  .drawer-tabs::-webkit-scrollbar { display: none; }
+  .drawer-tab {
+    flex: 1 0 auto;
+    text-align: center;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  /* Licenses rows as crisp mobile cards */
+  .lic-grid-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 13px 12px;
+  }
+  .lic-grid-row .row-start {
+    width: 100%;
+    gap: 6px;
+  }
+  .lic-grid-row .btn.sm {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  /* App-like Bottom Navigation Dock with glowing active indicator */
+  .mob-nav {
+    border-top-color: color-mix(in srgb, var(--ac) 16%, var(--ln));
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.22);
+  }
+  .mob-nav button {
+    position: relative;
+    border-radius: 12px;
+    transition: color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+  }
+  .mob-nav button:active {
+    transform: scale(0.92);
+  }
+  .mob-nav button.on {
+    color: var(--ac2);
+    background: color-mix(in srgb, var(--ac) 12%, transparent);
+  }
+  .mob-nav button.on::before {
+    content: "";
+    position: absolute;
+    top: -4px;
+    width: 24px;
+    height: 3px;
+    border-radius: 99px;
+    background: var(--ac);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--ac) 80%, transparent);
+  }
+
   /* Fit all 4 filter tabs cleanly inside phone width with ZERO clipping */
   #pgTabs.tabs {
     display: grid;
@@ -4083,9 +4424,17 @@ textarea.input, textarea.field-input {
   .rp-row .flat-row-actions .btn.sm:not(.danger),
   [data-account-id].flat-row .flat-row-actions .btn.sm:not(.danger),
   [data-server-id].flat-row .flat-row-actions .btn.sm:not(.danger) {
-    flex: 1 1 calc(50% - 4px);
+    flex: 1 1 calc(44% - 6px);
     max-width: 100%;
   }
+
+  /* Keep Repost Engine & Settings action rows clean */
+  .card-pad .row-start,
+  .pb .row-start {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .auto-beam-v1, .auto-beam-v2 { opacity: 0.35; }
 }
 
 @media (max-width: 480px) {
