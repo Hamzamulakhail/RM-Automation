@@ -1,0 +1,39 @@
+/
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache
+
+/index.html
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache
+
+/sw.js
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache
+
+/version.json
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache
+
+/manifest.webmanifest
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache
+
+/style.css
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache
+
+/app.js
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache
+
+/js/*
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache

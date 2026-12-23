@@ -103,7 +103,8 @@ function withSecurityHeaders(response, { noStore = true } = {}) {
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   if (noStore) {
-    headers.set('Cache-Control', 'no-store');
+    headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    headers.set('Pragma', 'no-cache');
   }
   return new Response(response.body, {
     status: response.status,
@@ -3519,7 +3520,15 @@ export default {
 
       if (env.ASSETS) {
         const assetRes = await env.ASSETS.fetch(request);
-        const noStore = path === '/sw.js';
+        const noStore =
+          path === '/' ||
+          path === '/index.html' ||
+          path === '/sw.js' ||
+          path === '/version.json' ||
+          path === '/manifest.webmanifest' ||
+          path === '/style.css' ||
+          path === '/app.js' ||
+          path.startsWith('/js/');
         return withSecurityHeaders(assetRes, { noStore });
       }
       return withSecurityHeaders(new Response('Not Found', { status: 404 }));

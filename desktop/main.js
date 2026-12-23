@@ -1,9 +1,18 @@
 const path = require('node:path');
-const { app, BrowserWindow, Menu, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, shell, session } = require('electron');
+
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require('electron-updater'));
+} catch {
+  autoUpdater = null;
+}
 
 const APP_URL = 'https://mulakhail.rmautomation.workers.dev';
 const ALLOWED_ORIGIN = new URL(APP_URL).origin;
+const PERSIST_PARTITION = 'persist:rmautomation';
 const ICON_PATH = path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 
 app.setAppUserModelId('com.rmautomation.desktop');
 
@@ -14,6 +23,8 @@ if (!gotLock) {
 }
 
 let mainWindow = null;
+let updateDownloaded = false;
+let updateCheckTimer = null;
 
 function isSafeExternalUrl(rawUrl) {
   try {
@@ -28,6 +39,61 @@ function safeOpenExternal(rawUrl) {
   if (!isSafeExternalUrl(rawUrl)) return false;
   shell.openExternal(String(rawUrl));
   return true;
+}
+
+function sendUpdateEvent(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('desktop:update-event', payload);
+  }
+}
+
+function setupAutoUpdater() {
+  if (!autoUpdater || !app.isPackaged) return;
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.logger = null;
+
+  autoUpdater.on('checking-for-update', () => {
+    sendUpdateEvent({ status: 'checking' });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    sendUpdateEvent({ status: 'available', version: info?.version || '' });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    sendUpdateEvent({ status: 'not-available' });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    sendUpdateEvent({
+      status: 'progress',
+      percent: Math.round(Number(progress?.percent || 0)),
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    updateDownloaded = true;
+    sendUpdateEvent({ status: 'downloaded', version: info?.version || '' });
+  });
+
+  autoUpdater.on('error', (err) => {
+    sendUpdateEvent({ status: 'error', message: err?.message || '' });
+  });
+
+  // Check quietly shortly after startup and periodically while running
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch(() => {});
+  }, 6000);
+
+  if (!updateCheckTimer) {
+    updateCheckTimer = setInterval(() => {
+      if (!updateDownloaded) {
+        autoUpdater.checkForUpdates().catch(() => {});
+      }
+    }, UPDATE_CHECK_INTERVAL_MS);
+  }
 }
 
 function buildContextMenu(params) {
@@ -50,6 +116,16 @@ function buildContextMenu(params) {
   return Menu.buildFromTemplate(template);
 }
 
+async function clearHttpCache() {
+  try {
+    const ses = session.fromPartition(PERSIST_PARTITION);
+    // Clears HTTP disk cache only — preserves cookies, localStorage, and login session.
+    await ses.clearCache();
+  } catch {
+    // ignore cache clear errors
+  }
+}
+
 function createMainWindow() {
   mainWindow = new BrowserWindow({
     width: 1320,
@@ -63,7 +139,7 @@ function createMainWindow() {
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      partition: 'persist:rmautomation',
+      partition: PERSIST_PARTITION,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -113,7 +189,9 @@ function createMainWindow() {
     mainWindow = null;
   });
 
-  mainWindow.loadURL(APP_URL);
+  mainWindow.loadURL(APP_URL, {
+    extraHeaders: 'pragma: no-cache\nCache-Control: no-cache\n',
+  });
 }
 
 app.on('second-instance', () => {
@@ -126,9 +204,52 @@ ipcMain.handle('desktop:open-external', (_event, rawUrl) => {
   return safeOpenExternal(rawUrl);
 });
 
-app.whenReady().then(() => {
+ipcMain.handle('desktop:get-version', () => {
+  return app.getVersion();
+});
+
+ipcMain.handle('desktop:check-updates', async () => {
+  if (!autoUpdater || !app.isPackaged) {
+    return { supported: false, downloaded: false };
+  }
+  if (updateDownloaded) {
+    return { supported: true, downloaded: true };
+  }
+  try {
+    const result = await autoUpdater.checkForUpdates();
+    return {
+      supported: true,
+      downloaded: updateDownloaded,
+      version: result?.updateInfo?.version || '',
+    };
+  } catch (err) {
+    return { supported: true, downloaded: false, error: err?.message || 'check-failed' };
+  }
+});
+
+ipcMain.handle('desktop:install-update', () => {
+  if (autoUpdater && updateDownloaded) {
+    setImmediate(() => {
+      autoUpdater.quitAndInstall(false, true);
+    });
+    return true;
+  }
+  return false;
+});
+
+ipcMain.handle('desktop:clear-cache-reload', async () => {
+  await clearHttpCache();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.reloadIgnoringCache();
+  }
+  return true;
+});
+
+app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  await clearHttpCache();
   createMainWindow();
+  setupAutoUpdater();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -138,6 +259,10 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  if (updateCheckTimer) {
+    clearInterval(updateCheckTimer);
+    updateCheckTimer = null;
+  }
   if (process.platform !== 'darwin') {
     app.quit();
   }

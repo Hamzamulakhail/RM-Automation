@@ -2,6 +2,12 @@ name: Build RM Automation Desktop (.exe)
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-windows:
@@ -22,14 +28,26 @@ jobs:
       - name: Install desktop dependencies
         run: npm install
 
-      - name: Build Windows installer (.exe)
-        run: npm run build
+      - name: Build Windows installer (.exe) and publish GitHub Release for auto-updates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          npx electron-builder --win \
+            -c.publish.0.provider=github \
+            -c.publish.0.owner="$OWNER" \
+            -c.publish.0.repo="$REPO" \
+            --publish always
 
-      - name: Upload Windows .exe installers
+      - name: Upload Windows .exe installers as artifact backup
         uses: actions/upload-artifact@v4
         with:
           name: RM-Automation-Windows-Installer
           path: |
             desktop/dist/*.exe
+            desktop/dist/latest.yml
+            desktop/dist/*.blockmap
           if-no-files-found: error
           retention-days: 30

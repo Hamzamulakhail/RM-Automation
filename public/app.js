@@ -80,6 +80,14 @@ const state = {
     window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true
   ),
   deferredInstallPrompt: null,
+  appVersion: '',
+  appBuild: '',
+  desktopVersion: '',
+  desktopUpdateReady: false,
+  desktopUpdateVersion: '',
+  updateAvailable: false,
+  updateApplying: false,
+  checkingUpdate: false,
   isIosSafari:
     typeof navigator !== 'undefined' &&
     /iphone|ipad|ipod/i.test(navigator.userAgent || '') &&
@@ -1262,6 +1270,20 @@ function render() {
           </button>
         </header>
 
+        ${
+          state.updateAvailable
+            ? `<div class="update-banner" role="status" aria-live="polite">
+                 <div class="update-banner-main">
+                   ${icons.sparkles()}
+                   <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateAvailableMsg'))}</span>
+                 </div>
+                 <button type="button" id="applyUpdateBtn" class="btn sm acc" ${state.updateApplying ? 'disabled' : ''}>
+                   ${state.updateApplying ? icons.spinner() : icons.refresh()}
+                   <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateNowBtn'))}</span>
+                 </button>
+               </div>`
+            : ''
+        }
         ${state.offline ? `<div class="offline-banner" role="status">${icons.wifiOff()}<span>${esc(t('offlineBanner'))}</span></div>` : ''}
 
         <main class="content">${mainContent}</main>
@@ -1487,6 +1509,14 @@ function bindEvents() {
   });
 
   document.getElementById('settingsInstallPwaBtn')?.addEventListener('click', triggerInstallPwa);
+  document.getElementById('applyUpdateBtn')?.addEventListener('click', applyAppUpdate);
+  document.getElementById('checkUpdateBtn')?.addEventListener('click', () => {
+    if (state.updateAvailable) {
+      applyAppUpdate();
+    } else {
+      checkForAppUpdate({ manual: true });
+    }
+  });
 
   document.getElementById('cmdPaletteBtn')?.addEventListener('click', () => {
     state.palette = { open: true, query: '' };
@@ -2925,10 +2955,197 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-function registerPwaHooks() {
-  if ('serviceWorker' in navigator && !window.RMDesktop?.isDesktop) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+let swRegistration = null;
+let waitingSw = null;
+let initialAppVersion = '';
+let initialAppBuild = '';
+let reloadingForUpdate = false;
+let updateCheckTimer = null;
+
+function markUpdateAvailable(worker = null) {
+  if (worker) waitingSw = worker;
+  if (!state.updateAvailable) {
+    state.updateAvailable = true;
+    render();
   }
+}
+
+async function clearAppCaches() {
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys.filter((k) => k.startsWith('rm-automation-')).map((k) => caches.delete(k))
+      );
+    }
+  } catch {
+    // ignore cache cleanup failures
+  }
+  try {
+    swRegistration?.active?.postMessage({ type: 'CLEAR_CACHE' });
+  } catch {
+    // ignore postMessage errors
+  }
+}
+
+async function checkForAppUpdate({ manual = false } = {}) {
+  if (state.checkingUpdate || state.offline) return;
+  if (manual) {
+    state.checkingUpdate = true;
+    render();
+  }
+  let found = Boolean(state.updateAvailable || state.desktopUpdateReady || waitingSw);
+  try {
+    if (window.RMDesktop?.isDesktop && typeof window.RMDesktop.checkForUpdates === 'function') {
+      const desktopRes = await window.RMDesktop.checkForUpdates().catch(() => null);
+      if (desktopRes?.downloaded) {
+        state.desktopUpdateReady = true;
+        if (desktopRes.version) state.desktopUpdateVersion = desktopRes.version;
+        found = true;
+      }
+    }
+    if (swRegistration) {
+      await swRegistration.update().catch(() => {});
+      if (swRegistration.waiting && navigator.serviceWorker?.controller) {
+        waitingSw = swRegistration.waiting;
+        found = true;
+      }
+    }
+    const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      const ver = typeof data?.version === 'string' ? data.version.trim() : '';
+      const bld = typeof data?.build === 'string' ? data.build.trim() : '';
+      if (!initialAppVersion && !initialAppBuild) {
+        initialAppVersion = ver;
+        initialAppBuild = bld;
+        state.appVersion = ver;
+        state.appBuild = bld;
+      } else if (
+        (ver && initialAppVersion && ver !== initialAppVersion) ||
+        (bld && initialAppBuild && bld !== initialAppBuild)
+      ) {
+        found = true;
+      }
+    }
+  } catch {
+    // ignore transient offline/network check errors
+  } finally {
+    if (manual) state.checkingUpdate = false;
+  }
+
+  if (found) {
+    state.updateAvailable = true;
+    if (manual) showToast(t('updateFoundToast'));
+    render();
+  } else if (manual) {
+    showToast(t('upToDateToast'));
+    render();
+  }
+}
+
+async function applyAppUpdate() {
+  if (state.updateApplying) return;
+  state.updateApplying = true;
+  render();
+  saveLastTab(state.tab);
+
+  if (window.RMDesktop?.isDesktop) {
+    if (state.desktopUpdateReady && typeof window.RMDesktop.installUpdate === 'function') {
+      const started = await window.RMDesktop.installUpdate().catch(() => false);
+      if (started) return;
+    }
+    if (typeof window.RMDesktop.clearCacheAndReload === 'function') {
+      await window.RMDesktop.clearCacheAndReload().catch(() => {});
+      return;
+    }
+  }
+
+  await clearAppCaches();
+
+  if (waitingSw) {
+    reloadingForUpdate = true;
+    try {
+      waitingSw.postMessage({ type: 'SKIP_WAITING' });
+    } catch {
+      // fallback reload below
+    }
+    setTimeout(() => {
+      window.location.reload();
+    }, 1200);
+    return;
+  }
+  window.location.reload();
+}
+
+function registerPwaHooks() {
+  if (window.RMDesktop?.isDesktop) {
+    if (typeof window.RMDesktop.getVersion === 'function') {
+      window.RMDesktop.getVersion()
+        .then((v) => {
+          if (v) state.desktopVersion = String(v);
+        })
+        .catch(() => {});
+    }
+    if (typeof window.RMDesktop.onUpdateEvent === 'function') {
+      window.RMDesktop.onUpdateEvent((evt) => {
+        if (evt?.status === 'downloaded') {
+          state.desktopUpdateReady = true;
+          state.desktopUpdateVersion = evt.version || '';
+          state.updateAvailable = true;
+          render();
+        }
+      });
+    }
+  }
+
+  if ('serviceWorker' in navigator && !window.RMDesktop?.isDesktop) {
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((registration) => {
+        swRegistration = registration;
+        if (registration.waiting && navigator.serviceWorker.controller) {
+          markUpdateAvailable(registration.waiting);
+        }
+        registration.addEventListener('updatefound', () => {
+          const installing = registration.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              markUpdateAvailable(installing);
+            }
+          });
+        });
+      })
+      .catch(() => {});
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloadingForUpdate) {
+        reloadingForUpdate = false;
+        window.location.reload();
+      }
+    });
+  }
+
+  checkForAppUpdate({ manual: false });
+  if (!updateCheckTimer) {
+    updateCheckTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && !state.offline) {
+        checkForAppUpdate({ manual: false });
+      }
+    }, 5 * 60 * 1000);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !state.offline) {
+      checkForAppUpdate({ manual: false });
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (!state.offline) {
+      checkForAppUpdate({ manual: false });
+    }
+  });
+
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     state.deferredInstallPrompt = e;
@@ -2941,6 +3158,7 @@ function registerPwaHooks() {
   });
   window.addEventListener('online', () => {
     state.offline = false;
+    checkForAppUpdate({ manual: false });
     render();
   });
   window.addEventListener('offline', () => {

@@ -2743,16 +2743,21 @@ export function renderSettingsView(state, lang) {
             <div class="inf-row"><span>${esc(t('ccConnectedPages'))}</span><b class="ltr tabular">${pagesCount}</b></div>
             <div class="inf-row"><span>${esc(t('ccDriveStatus'))}</span><b class="tone-${driveOk ? 'gr' : 'am'}">${esc(driveOk ? t('ccEnabled') : t('googleNotConnected'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccCloudEngine'))}</span><b class="tone-${engineOk ? 'gr' : 'am'}">${esc(engineOk ? t('repostEngineOnline') : t('repostEngineNotSet'))}</b></div>
+            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.1.0')}</b></div>
           </div>
-          ${
-            !state.pwaInstalled && (state.deferredInstallPrompt || state.isIosSafari)
-              ? `<div class="mt-sm">
-                   <button type="button" class="btn w-full" id="settingsInstallPwaBtn">${icons.download()}<span>${esc(t('pwaInstallBtn'))}</span></button>
-                 </div>`
-              : state.pwaInstalled
-                ? `<div class="mt-sm">${renderStatusBadge('active', t('pwaInstalledBadge'))}</div>`
-                : ''
-          }
+          <div class="mt-sm stack-xs">
+            <button type="button" class="btn ${state.updateAvailable ? 'acc' : ''} w-full" id="checkUpdateBtn" ${state.checkingUpdate ? 'disabled' : ''}>
+              ${state.checkingUpdate ? icons.spinner() : icons.refresh()}
+              <span>${esc(state.updateAvailable ? t('updateNowBtn') : t('checkUpdateBtn'))}</span>
+            </button>
+            ${
+              !state.pwaInstalled && (state.deferredInstallPrompt || state.isIosSafari)
+                ? `<button type="button" class="btn w-full" id="settingsInstallPwaBtn">${icons.download()}<span>${esc(t('pwaInstallBtn'))}</span></button>`
+                : state.pwaInstalled
+                  ? `<div>${renderStatusBadge('active', t('pwaInstalledBadge'))}</div>`
+                  : ''
+            }
+          </div>
         </div>
 
         <div class="set-card panel">

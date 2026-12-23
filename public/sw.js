@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rm-automation-shell-v1';
+const CACHE_NAME = 'rm-automation-shell-v2';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
@@ -18,12 +18,39 @@ const APP_SHELL_URLS = [
   '/assets/logo.png',
 ];
 
+function isShellCodePath(pathname) {
+  return (
+    pathname === '/' ||
+    pathname === '/index.html' ||
+    pathname === '/style.css' ||
+    pathname === '/app.js' ||
+    pathname === '/manifest.webmanifest' ||
+    pathname.startsWith('/js/') ||
+    /\.(?:js|css|html|webmanifest)$/i.test(pathname)
+  );
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(APP_SHELL_URLS))
-      .then(() => self.skipWaiting())
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL_URLS.map((url) => {
+            const req = isShellCodePath(url) ? new Request(url, { cache: 'no-store' }) : url;
+            return fetch(req)
+              .then((res) => (res && res.ok ? cache.put(url, res) : null))
+              .catch(() => null);
+          })
+        )
+      )
+      .then(() => {
+        // Activate immediately on very first install; on upgrades, wait for user confirmation banner
+        if (!self.registration.active) {
+          return self.skipWaiting();
+        }
+        return null;
+      })
       .catch(() => {})
   );
 });
@@ -39,6 +66,20 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  const type = event?.data?.type;
+  if (type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  } else if (type === 'CLEAR_CACHE') {
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .catch(() => {})
+    );
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -52,19 +93,20 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin !== self.location.origin) return;
 
-  // Never cache API, OAuth, or relay routes
+  // Never cache API, OAuth, relay routes, or the live version check manifest
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/auth/') ||
-    url.pathname.startsWith('/r/')
+    url.pathname.startsWith('/r/') ||
+    url.pathname === '/version.json'
   ) {
     return;
   }
 
-  // Navigations: network-first with cached shell fallback
+  // Navigations: always bypass HTTP cache so new deploys appear immediately
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(new Request(request.url, { cache: 'no-store' }))
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
@@ -77,7 +119,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell static assets: network-first (live updates) with offline cache fallback
+  // Shell code files (.js, .css, .html, .webmanifest): network-only HTTP fetch with offline fallback
+  if (isShellCodePath(url.pathname)) {
+    event.respondWith(
+      fetch(new Request(request.url, { cache: 'no-store' }))
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(url.pathname, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(url.pathname).then((hit) => hit || caches.match(request)))
+    );
+    return;
+  }
+
+  // Images / icons: network-first with cache fallback
   event.respondWith(
     fetch(request)
       .then((res) => {

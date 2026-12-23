@@ -1,6 +1,6 @@
 {
   "name": "rm-automation-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "RM Automation Desktop App",
   "main": "main.js",
   "scripts": {
@@ -8,6 +8,9 @@
     "build": "electron-builder --win",
     "build:dir": "electron-builder --win --dir",
     "build:mac": "electron-builder --mac"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
   },
   "devDependencies": {
     "electron": "^35.7.5",
@@ -25,6 +28,12 @@
       "preload.js",
       "offline.html",
       "assets/**/*"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "releaseType": "release"
+      }
     ],
     "win": {
       "target": [

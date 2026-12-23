@@ -900,6 +900,39 @@ html[dir="rtl"] .nb.on {
   font-weight: 650;
 }
 
+.update-banner {
+  padding: 10px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--acc) 18%, var(--card)),
+    color-mix(in srgb, var(--acc) 8%, var(--card))
+  );
+  border-bottom: 1px solid color-mix(in srgb, var(--acc) 38%, var(--ln));
+  color: var(--tx);
+  font-size: 13.5px;
+  font-weight: 650;
+  backdrop-filter: blur(10px);
+}
+.update-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.update-banner-main svg {
+  color: var(--acc);
+  flex-shrink: 0;
+}
+.stack-xs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 /* ==========================================================================
    Buttons
    ========================================================================== */
@@ -3753,6 +3786,15 @@ html[dir="rtl"] .drawer {
   .top-live span { display: none; }
 
   .offline-banner { padding: 8px 12px; }
+  .update-banner {
+    padding: 9px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .update-banner .btn {
+    width: 100%;
+    justify-content: center;
+  }
 
   .content {
     padding: 10px 12px calc(82px + env(safe-area-inset-bottom, 0px));
