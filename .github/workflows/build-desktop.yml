@@ -28,18 +28,24 @@ jobs:
       - name: Install desktop dependencies
         run: npm install
 
+      - name: Configure GitHub Release publisher
+        shell: bash
+        run: |
+          node -e "
+            const fs = require('fs');
+            const [owner, repo] = (process.env.GITHUB_REPOSITORY || '').split('/');
+            if (!owner || !repo) throw new Error('Missing GITHUB_REPOSITORY');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            pkg.build = pkg.build || {};
+            pkg.build.publish = [{ provider: 'github', owner, repo, releaseType: 'release' }];
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+            console.log('Configured publish target:', pkg.build.publish[0]);
+          "
+
       - name: Build Windows installer (.exe) and publish GitHub Release for auto-updates
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          OWNER="${GITHUB_REPOSITORY%%/*}"
-          REPO="${GITHUB_REPOSITORY#*/}"
-          npx electron-builder --win \
-            -c.publish.0.provider=github \
-            -c.publish.0.owner="$OWNER" \
-            -c.publish.0.repo="$REPO" \
-            --publish always
+        run: npx electron-builder --win --publish always
 
       - name: Upload Windows .exe installers as artifact backup
         uses: actions/upload-artifact@v4

@@ -2,6 +2,7 @@
   "name": "rm-automation-desktop",
   "version": "1.1.0",
   "description": "RM Automation Desktop App",
+  "author": "RM Automation",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
