@@ -29,6 +29,7 @@ jobs:
         run: npm install
 
       - name: Configure GitHub Release publisher
+        id: meta
         shell: bash
         run: |
           node -e "
@@ -39,13 +40,14 @@ jobs:
             pkg.build = pkg.build || {};
             pkg.build.publish = [{ provider: 'github', owner, repo, releaseType: 'release' }];
             fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + pkg.version + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'tag=v' + pkg.version + '\n');
             console.log('Configured publish target:', pkg.build.publish[0]);
+            console.log('Version tag: v' + pkg.version);
           "
 
-      - name: Build Windows installer (.exe) and publish GitHub Release for auto-updates
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --publish always
+      - name: Build Windows installer (.exe) and updater metadata
+        run: npx electron-builder --win --publish never
 
       - name: Upload Windows .exe installers as artifact backup
         uses: actions/upload-artifact@v4
@@ -57,3 +59,17 @@ jobs:
             desktop/dist/*.blockmap
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release for in-app auto-updates
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: RM Automation v${{ steps.meta.outputs.version }}
+          generate_release_notes: true
+          make_latest: 'true'
+          files: |
+            desktop/dist/*.exe
+            desktop/dist/latest.yml
+            desktop/dist/*.blockmap
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
