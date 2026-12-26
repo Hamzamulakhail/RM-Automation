@@ -24,7 +24,7 @@ export const COMMON_TIMEZONES = [
 ];
 
 export const ACCENT_PRESETS = [
-  { id: 'aurora', c1: '#7c6af6', c2: '#38bdf8' },
+  { id: 'aurora', c1: '#3b82f6', c2: '#38bdf8' },
   { id: 'violet', c1: '#8b5cf6', c2: '#ec4899' },
   { id: 'emerald', c1: '#10b981', c2: '#06b6d4' },
   { id: 'amber', c1: '#f59e0b', c2: '#ea580c' },
@@ -643,11 +643,13 @@ export function renderPagesDirectory(
                             <div class="flat-row-main">
                               ${renderAvatar(p.name, p.picture_url, 'md', dotTone)}
                               <div class="min-w-0 flex-1">
-                                <strong class="row-title">${esc(p.name)}</strong>
-                                <div class="muted small-text ltr tabular">
-                                  <span>${esc(p.account_name)}</span><span class="hide-sm"> · ${esc(p.timezone)}</span> · <span class="tone-${esc(srcInfo.tone)}"><strong>${esc(srcInfo.chipText)}</strong></span> · <span>${metrics.posted}/${metrics.total} ${esc(t('kpiPostedShort'))}</span> · <span>${esc(nextLabel)}</span>
+                                <strong class="row-title" dir="auto">${esc(p.name)}</strong>
+                                <div class="page-sub-acct muted small-text"><span dir="auto">${esc(p.account_name)}</span><span class="hide-sm" dir="ltr"> · ${esc(p.timezone)}</span></div>
+                                <div class="page-meta-chips tabular">
+                                  <span class="meta-chip tone-${esc(srcInfo.tone)}">${srcInfo.icon || ''}<span dir="auto">${esc(srcInfo.chipText)}</span></span>
+                                  <span class="meta-chip"><span>${metrics.posted}/${metrics.total} ${esc(t('kpiPostedShort'))}</span></span>
+                                  <span class="meta-chip"><span dir="ltr">${esc(nextLabel)}</span></span>
                                 </div>
-                                ${activeError ? `<div class="field-error small-text">${esc(activeError)}</div>` : ''}
                               </div>
                             </div>
 
@@ -664,6 +666,8 @@ export function renderPagesDirectory(
                               ></button>
                             </div>
                           </div>
+
+                          ${activeError ? `<div class="field-error page-full-error small-text" dir="auto">${esc(activeError)}</div>` : ''}
 
                           <div class="flat-row-actions">
                             <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="schedule" title="${esc(t('drawerTabSchedule'))}">
@@ -2788,6 +2792,7 @@ export function renderMoreSheetModal(open, navOverflowItems, state, lang) {
   if (!open) return '';
   const t = (k, v) => translate(lang, k, v);
   const canInstall = !state.pwaInstalled && (Boolean(state.deferredInstallPrompt) || Boolean(state.isIosSafari));
+  const globalPaused = Boolean(state.dashboard?.globalPause);
 
   return `
     <div class="cs-backdrop" data-action="close-more-sheet-backdrop">
@@ -2798,6 +2803,14 @@ export function renderMoreSheetModal(open, navOverflowItems, state, lang) {
           <button type="button" class="ico-btn" data-action="close-more-sheet" aria-label="${esc(t('closeBtn'))}">${icons.close()}</button>
         </div>
         <div class="more-sheet-body stack-sm">
+          <button type="button" class="more-live-card ${globalPaused ? 'is-paused' : ''}" id="moreGlobalPauseBtn">
+            <span class="more-live-dot"><i></i></span>
+            <span class="more-live-copy">
+              <strong>${esc(globalPaused ? t('ccPausedBadge') : t('ccLiveBadge'))}</strong>
+              <small>${esc(globalPaused ? t('resumeAllBtn') : t('pauseAllBtn'))}</small>
+            </span>
+            <span class="more-live-pill">${esc(globalPaused ? t('resumeAllBtn') : t('pauseAllBtn'))}</span>
+          </button>
           <div class="more-nav-grid">
             ${navOverflowItems
               .map(

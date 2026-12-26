@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ps" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>RM Automation</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% 0%, rgba(59, 130, 246, 0.14), transparent 70%),
+        #090a0d;
+      color: #f4f6fa;
+      font-family: 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 390px;
+      background: #111319;
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      border-radius: 22px;
+      padding: 30px 24px;
+      text-align: center;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+    .icon {
+      width: 72px;
+      height: 72px;
+      border-radius: 18px;
+      margin: 0 auto 18px;
+      display: block;
+      object-fit: cover;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+    h1 {
+      font-size: 20px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    p {
+      font-size: 14px;
+      line-height: 1.6;
+      color: #a0a8ba;
+      margin-bottom: 22px;
+    }
+    .sub-en {
+      font-size: 12.5px;
+      color: #727c92;
+      margin-top: 14px;
+      direction: ltr;
+    }
+    button {
+      width: 100%;
+      min-height: 48px;
+      border: 0;
+      border-radius: 12px;
+      background: #3b82f6;
+      color: #fff;
+      font: inherit;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(59, 130, 246, 0.32);
+    }
+    button:active { transform: scale(0.98); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img class="icon" src="icon.png" alt="RM Automation" />
+    <h1>انټرنېټ نشته</h1>
+    <p>مهرباني وکړئ خپل انټرنېټ وګورئ او د بیا وصلېدو لپاره لاندې تڼۍ کېکاږئ.</p>
+    <button type="button" onclick="window.location.href='https://mulakhail.rmautomation.workers.dev'">
+      بیا هڅه وکړئ · Retry
+    </button>
+    <div class="sub-en">Unable to reach RM Automation servers</div>
+  </div>
+</body>
+</html>

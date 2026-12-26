@@ -18,7 +18,7 @@ function constantTimeMatch(provided, expected) {
 }
 
 function isAuthorized(req) {
-  if (!REPOST_SECRET) return true;
+  if (!REPOST_SECRET) return false;
   const auth = String(req.headers.authorization || '').trim();
   const token = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
   if (!token) return false;

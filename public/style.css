@@ -8,33 +8,33 @@
 }
 
 :root {
-  --bg: #090b11;
-  --sb: #0d1018;
-  --card: #111521;
-  --card2: #171c2b;
-  --soft: #1f273a;
-  --ln: #263044;
-  --ln2: #36435e;
-  --tx: #f3f5fa;
-  --mu: #b5bfd4;
-  --dm: #909cb3;
+  --bg: #090a0d;
+  --sb: #0c0e13;
+  --card: #111319;
+  --card2: #171a22;
+  --soft: #1f232e;
+  --ln: rgba(255, 255, 255, 0.08);
+  --ln2: rgba(255, 255, 255, 0.15);
+  --tx: #f4f6fa;
+  --mu: #a0a8ba;
+  --dm: #727c92;
 
-  --ac: #7c6af6;
-  --ac2: #b4abff;
-  --gr: #2fd193;
-  --bl: #5cadff;
-  --am: #f5ad47;
-  --rd: #f5737b;
-  --yt: #ef6b73;
-  --fb: #5294ff;
-  --vm: #22c1f3;
+  --ac: #3b82f6;
+  --ac2: #60a5fa;
+  --gr: #22c55e;
+  --bl: #38bdf8;
+  --am: #f59e0b;
+  --rd: #ef4444;
+  --yt: #f43f5e;
+  --fb: #3b82f6;
+  --vm: #0ea5e9;
 
-  --r: 18px;
-  --r-sm: 12px;
-  --r-md: 14px;
+  --r: 16px;
+  --r-sm: 10px;
+  --r-md: 13px;
   --r-lg: 18px;
-  --sh: 0 24px 64px rgba(0, 0, 0, 0.45);
-  --sw: 256px;
+  --sh: 0 24px 64px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --sw: 252px;
 
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-rtl: 'Noto Sans Arabic', 'Plus Jakarta Sans', system-ui, sans-serif;
@@ -42,28 +42,28 @@
 }
 
 html[data-resolved-theme="light"] {
-  --bg: #f5f7fb;
+  --bg: #f6f7f9;
   --sb: #ffffff;
   --card: #ffffff;
-  --card2: #f1f5fa;
-  --soft: #e6ecf5;
-  --ln: #dde4ef;
-  --ln2: #c5d0e1;
-  --tx: #111827;
+  --card2: #f3f4f7;
+  --soft: #e9ecf2;
+  --ln: rgba(15, 23, 42, 0.085);
+  --ln2: rgba(15, 23, 42, 0.155);
+  --tx: #0f172a;
   --mu: #475569;
-  --dm: #5b677a;
+  --dm: #64748b;
 
-  --ac: #6552ea;
-  --ac2: #5b48de;
-  --gr: #118a5c;
-  --bl: #1d70cc;
-  --am: #b4690e;
-  --rd: #cf3642;
-  --yt: #c93b44;
-  --fb: #1d64d8;
-  --vm: #0988b2;
+  --ac: #2563eb;
+  --ac2: #1d4ed8;
+  --gr: #16a34a;
+  --bl: #0284c7;
+  --am: #d97706;
+  --rd: #dc2626;
+  --yt: #e11d48;
+  --fb: #2563eb;
+  --vm: #0284c7;
 
-  --sh: 0 24px 64px rgba(15, 23, 42, 0.10);
+  --sh: 0 20px 56px rgba(15, 23, 42, 0.10), 0 0 0 1px rgba(15, 23, 42, 0.06);
   color-scheme: light;
 }
 
@@ -450,7 +450,7 @@ b.tone-am,
   color: var(--c);
 }
 
-.swatch-aurora { background: linear-gradient(135deg, #7c6af6, #38bdf8); }
+.swatch-aurora { background: linear-gradient(135deg, #3b82f6, #38bdf8); }
 .swatch-violet { background: linear-gradient(135deg, #8b5cf6, #ec4899); }
 .swatch-emerald { background: linear-gradient(135deg, #10b981, #06b6d4); }
 .swatch-amber { background: linear-gradient(135deg, #f59e0b, #ea580c); }

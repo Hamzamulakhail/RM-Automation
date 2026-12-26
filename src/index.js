@@ -102,6 +102,10 @@ function withSecurityHeaders(response, { noStore = true } = {}) {
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('X-Frame-Options', 'DENY');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  );
   if (noStore) {
     headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     headers.set('Pragma', 'no-cache');
@@ -3533,7 +3537,8 @@ export default {
       }
       return withSecurityHeaders(new Response('Not Found', { status: 404 }));
     } catch (err) {
-      return errorResponse(err?.message || 'Unexpected server error', 500);
+      console.error('Unhandled worker error:', err);
+      return errorResponse('Unexpected server error', 500);
     }
   },
 

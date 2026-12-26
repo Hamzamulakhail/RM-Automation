@@ -1,0 +1,40 @@
+{
+  "appId": "com.rmautomation.app",
+  "appName": "RM Automation",
+  "webDir": "www",
+  "server": {
+    "url": "https://mulakhail.rmautomation.workers.dev",
+    "cleartext": false,
+    "allowNavigation": [
+      "mulakhail.rmautomation.workers.dev",
+      "*.rmautomation.workers.dev"
+    ],
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "backgroundColor": "#090a0d",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "backgroundColor": "#090a0d",
+    "contentInset": "always",
+    "scrollEnabled": true
+  },
+  "plugins": {
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#090a0d",
+      "overlaysWebView": false
+    },
+    "SplashScreen": {
+      "launchShowDuration": 1400,
+      "launchAutoHide": true,
+      "backgroundColor": "#090a0d",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    }
+  }
+}

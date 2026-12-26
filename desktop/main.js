@@ -134,7 +134,7 @@ function createMainWindow() {
     minHeight: 640,
     title: 'RM Automation',
     icon: ICON_PATH,
-    backgroundColor: '#090d16',
+    backgroundColor: '#090a0d',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {

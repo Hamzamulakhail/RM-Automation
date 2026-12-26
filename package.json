@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "wrangler deploy --dry-run",
-    "lint": "node --check public/app.js && node --check public/js/components.js && node --check public/js/i18n.js && node --check public/js/icons.js && node --check public/js/api.js && node --check public/js/dropdown.js",
+    "lint": "node --check public/app.js && node --check public/js/components.js && node --check public/js/i18n.js && node --check public/js/icons.js && node --check public/js/api.js && node --check public/js/dropdown.js && node --check src/index.js && node --check relay-worker/index.js && node --check repost-worker/server.js",
     "deploy": "wrangler deploy",
     "dev": "wrangler dev"
   },

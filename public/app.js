@@ -206,7 +206,7 @@ function applyPreferences() {
   root.dataset.resolvedTheme = dark ? 'dark' : 'light';
   root.dataset.accent = state.accent;
   root.dataset.density = state.density;
-  document.getElementById('themeColorMeta')?.setAttribute('content', dark ? '#090b11' : '#f5f7fb');
+  document.getElementById('themeColorMeta')?.setAttribute('content', dark ? '#090a0d' : '#f6f7f9');
 
   const titleMap = {
     dashboard: 'navDashboard',
@@ -995,9 +995,9 @@ function renderLogin() {
 function getNavItems(isAdmin) {
   return [
     { id: 'dashboard', section: 'workspace', mobileMain: true, label: t('navDashboard'), shortLabel: t('navDashboardShort'), icon: icons.dashboard(), cls: '' },
-    { id: 'posts', section: 'workspace', mobileMain: true, label: t('navPosts'), shortLabel: t('navPostsShort'), icon: icons.posts(), cls: '' },
+    { id: 'posts', section: 'workspace', mobileMain: false, label: t('navPosts'), shortLabel: t('navPostsShort'), icon: icons.posts(), cls: '' },
     { id: 'pages', section: 'workspace', mobileMain: true, label: t('navPages'), shortLabel: t('navPagesShort'), icon: icons.pages(), cls: 'nb-pages' },
-    { id: 'accounts', section: 'workspace', mobileMain: true, label: t('navAccounts'), shortLabel: t('navAccountsShort'), icon: icons.drive(), cls: 'nb-drive' },
+    { id: 'accounts', section: 'workspace', mobileMain: false, label: t('navAccounts'), shortLabel: t('navAccountsShort'), icon: icons.drive(), cls: 'nb-drive' },
     { id: 'repost', section: 'workspace', mobileMain: true, label: t('navRepost'), shortLabel: t('navRepostShort'), icon: icons.repeat(), cls: 'nb-repost' },
     ...(isAdmin ? [{ id: 'servers', section: 'system', mobileMain: false, label: t('navServers'), icon: icons.server(), cls: 'nb-servers' }] : []),
     ...(isAdmin ? [{ id: 'licenses', section: 'system', mobileMain: false, label: t('navLicenses'), icon: icons.key(), cls: '' }] : []),
@@ -1239,7 +1239,16 @@ function render() {
 
       <div class="main">
         <header class="top">
-          <div class="top-head-text min-w-0">
+          <div class="top-mob-brand">
+            <div class="top-mob-logo"><img src="/assets/logo.png" alt="RM Automation" /></div>
+            <div class="top-mob-copy">
+              <b>${esc(t('appName'))}</b>
+              <span class="top-mob-status ${globalPaused ? 'is-paused' : ''}">
+                <i></i>${esc(globalPaused ? t('ccPausedBadge') : t('ccLiveBadge'))}
+              </span>
+            </div>
+          </div>
+          <div class="top-head-text top-desk min-w-0">
             <div class="top-title" id="topTitle">${esc(activeHeading)}</div>
             <div class="top-sub" id="topSub">${esc(workspaceSubText)}</div>
           </div>
@@ -1252,7 +1261,7 @@ function render() {
           <button
             type="button"
             id="globalPauseBtn"
-            class="top-live ${globalPaused ? 'is-paused' : ''}"
+            class="top-live top-desk ${globalPaused ? 'is-paused' : ''}"
             aria-pressed="${globalPaused ? 'true' : 'false'}"
             title="${esc(globalPaused ? t('resumeAllBtn') : t('pauseAllBtn'))}"
           >
@@ -1262,11 +1271,20 @@ function render() {
           <button type="button" id="refreshBtn" class="ico-btn top-desk" aria-label="${esc(t('refreshBtn'))}" title="${esc(t('refreshBtn'))}">
             ${state.busy.has('refresh') ? icons.spinner() : icons.refresh()}
           </button>
+          <button type="button" id="langToggleBtn" class="btn sm top-lang-btn">
+            ${icons.globe()}<span>${esc(t('langToggle'))}</span>
+          </button>
           <button type="button" id="themeToggleBtn" class="ico-btn" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
             ${isEffectiveDark() ? icons.sun() : icons.moon()}
           </button>
-          <button type="button" id="langToggleBtn" class="btn sm">
-            ${icons.globe()}<span>${esc(t('langToggle'))}</span>
+          <button
+            type="button"
+            id="mobTopMenuBtn"
+            class="ico-btn mob-menu-btn ${state.moreSheetOpen || overflowIds.has(state.tab) ? 'on' : ''}"
+            aria-label="${esc(t('navMore'))}"
+            aria-expanded="${state.moreSheetOpen ? 'true' : 'false'}"
+          >
+            ${icons.moreVertical()}
           </button>
         </header>
 
@@ -1294,13 +1312,11 @@ function render() {
           .map(
             (n) => `
           <button type="button" class="${state.tab === n.id && !state.moreSheetOpen ? 'on' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}">
-            ${n.icon}<span>${esc(n.shortLabel || n.label)}</span>
+            <span class="mob-nav-ic">${n.icon}</span>
+            <span>${esc(n.shortLabel || n.label)}</span>
           </button>`
           )
           .join('')}
-        <button type="button" id="mobMoreBtn" class="${state.moreSheetOpen || overflowIds.has(state.tab) ? 'on' : ''}" aria-expanded="${state.moreSheetOpen ? 'true' : 'false'}">
-          ${icons.moreHorizontal()}<span>${esc(t('navMore'))}</span>
-        </button>
       </nav>
     </div>
 
@@ -1503,6 +1519,11 @@ function bindEvents() {
     render();
   });
 
+  document.getElementById('mobTopMenuBtn')?.addEventListener('click', () => {
+    state.moreSheetOpen = !state.moreSheetOpen;
+    render();
+  });
+
   document.getElementById('mobMoreBtn')?.addEventListener('click', () => {
     state.moreSheetOpen = !state.moreSheetOpen;
     render();
@@ -1683,6 +1704,10 @@ function bindEvents() {
   document.getElementById('pagesGoServersBtn')?.addEventListener('click', () => switchTab('servers'));
   document.getElementById('pagesGoAccountsBtn')?.addEventListener('click', () => switchTab('accounts'));
   document.getElementById('globalPauseBtn')?.addEventListener('click', triggerGlobalPauseConfirm);
+  document.getElementById('moreGlobalPauseBtn')?.addEventListener('click', () => {
+    state.moreSheetOpen = false;
+    triggerGlobalPauseConfirm();
+  });
 
   // Pages & Repost Search + Filters
   document.getElementById('pagesSearchInput')?.addEventListener('input', (e) => {

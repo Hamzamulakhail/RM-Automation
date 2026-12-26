@@ -46,12 +46,13 @@ export default {
       return json({ relayError: true, error: { message: 'Method not allowed' } }, 405);
     }
 
-    if (env.RELAY_SECRET) {
-      const authHeader = request.headers.get('Authorization') || '';
-      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      if (!token || !constantTimeEqual(token, env.RELAY_SECRET)) {
-        return json({ relayError: true, error: { message: 'Unauthorized relay secret' } }, 401);
-      }
+    if (!env.RELAY_SECRET) {
+      return json({ relayError: true, error: { message: 'RELAY_SECRET is not configured on relay worker' } }, 503);
+    }
+    const authHeader = request.headers.get('Authorization') || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!token || !constantTimeEqual(token, env.RELAY_SECRET)) {
+      return json({ relayError: true, error: { message: 'Unauthorized relay secret' } }, 401);
     }
 
     if (request.headers.get('X-Relay-Action') === 'health') {
