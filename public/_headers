@@ -28,6 +28,11 @@
   Cache-Control: no-store, no-cache, must-revalidate, max-age=0
   Pragma: no-cache
 
+/studio.css
+  ! Cache-Control
+  Cache-Control: no-store, no-cache, must-revalidate, max-age=0
+  Pragma: no-cache
+
 /app.js
   ! Cache-Control
   Cache-Control: no-store, no-cache, must-revalidate, max-age=0

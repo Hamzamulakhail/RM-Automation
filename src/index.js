@@ -104,7 +104,7 @@ function withSecurityHeaders(response, { noStore = true } = {}) {
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   headers.set(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   );
   if (noStore) {
     headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
@@ -3531,6 +3531,7 @@ export default {
           path === '/version.json' ||
           path === '/manifest.webmanifest' ||
           path === '/style.css' ||
+          path === '/studio.css' ||
           path === '/app.js' ||
           path.startsWith('/js/');
         return withSecurityHeaders(assetRes, { noStore });

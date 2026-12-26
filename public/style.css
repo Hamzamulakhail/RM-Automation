@@ -908,10 +908,10 @@ html[dir="rtl"] .nb.on {
   gap: 12px;
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--acc) 18%, var(--card)),
-    color-mix(in srgb, var(--acc) 8%, var(--card))
+    color-mix(in srgb, var(--ac) 18%, var(--card)),
+    color-mix(in srgb, var(--ac) 8%, var(--card))
   );
-  border-bottom: 1px solid color-mix(in srgb, var(--acc) 38%, var(--ln));
+  border-bottom: 1px solid color-mix(in srgb, var(--ac) 38%, var(--ln));
   color: var(--tx);
   font-size: 13.5px;
   font-weight: 650;
@@ -924,7 +924,7 @@ html[dir="rtl"] .nb.on {
   min-width: 0;
 }
 .update-banner-main svg {
-  color: var(--acc);
+  color: var(--ac);
   flex-shrink: 0;
 }
 .stack-xs {

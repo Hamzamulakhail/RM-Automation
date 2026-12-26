@@ -79,6 +79,22 @@ const state = {
   pwaInstalled: Boolean(
     window.matchMedia?.('(display-mode: standalone)').matches || window.navigator?.standalone === true
   ),
+  isAppShell: Boolean(
+    window.RMDesktop?.isDesktop ||
+    window.Capacitor?.isNativePlatform?.() ||
+    window.Capacitor?.platform === 'android' ||
+    window.Capacitor?.platform === 'ios' ||
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator?.standalone === true
+  ),
+  isAppShell: Boolean(
+    window.RMDesktop?.isDesktop ||
+    window.Capacitor?.isNativePlatform?.() ||
+    window.Capacitor?.platform === 'android' ||
+    window.Capacitor?.platform === 'ios' ||
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.navigator?.standalone === true
+  ),
   deferredInstallPrompt: null,
   appVersion: '',
   appBuild: '',
@@ -1289,7 +1305,7 @@ function render() {
         </header>
 
         ${
-          state.updateAvailable
+          state.isAppShell && state.updateAvailable
             ? `<div class="update-banner" role="status" aria-live="polite">
                  <div class="update-banner-main">
                    ${icons.sparkles()}
@@ -1520,11 +1536,6 @@ function bindEvents() {
   });
 
   document.getElementById('mobTopMenuBtn')?.addEventListener('click', () => {
-    state.moreSheetOpen = !state.moreSheetOpen;
-    render();
-  });
-
-  document.getElementById('mobMoreBtn')?.addEventListener('click', () => {
     state.moreSheetOpen = !state.moreSheetOpen;
     render();
   });
@@ -3103,6 +3114,18 @@ async function applyAppUpdate() {
   window.location.reload();
 }
 
+function startAppUpdateLoop() {
+  if (!state.isAppShell) return;
+  checkForAppUpdate({ manual: false });
+  if (!updateCheckTimer) {
+    updateCheckTimer = setInterval(() => {
+      if (document.visibilityState === 'visible' && !state.offline) {
+        checkForAppUpdate({ manual: false });
+      }
+    }, 5 * 60 * 1000);
+  }
+}
+
 function registerPwaHooks() {
   if (window.RMDesktop?.isDesktop) {
     if (typeof window.RMDesktop.getVersion === 'function') {
@@ -3129,6 +3152,7 @@ function registerPwaHooks() {
       .register('/sw.js', { updateViaCache: 'none' })
       .then((registration) => {
         swRegistration = registration;
+        if (!state.isAppShell) return;
         if (registration.waiting && navigator.serviceWorker.controller) {
           markUpdateAvailable(registration.waiting);
         }
@@ -3152,21 +3176,15 @@ function registerPwaHooks() {
     });
   }
 
-  checkForAppUpdate({ manual: false });
-  if (!updateCheckTimer) {
-    updateCheckTimer = setInterval(() => {
-      if (document.visibilityState === 'visible' && !state.offline) {
-        checkForAppUpdate({ manual: false });
-      }
-    }, 5 * 60 * 1000);
-  }
+  // Only poll for app updates inside installed mobile/desktop apps — plain web tabs auto-update on push.
+  startAppUpdateLoop();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !state.offline) {
+    if (state.isAppShell && document.visibilityState === 'visible' && !state.offline) {
       checkForAppUpdate({ manual: false });
     }
   });
   window.addEventListener('focus', () => {
-    if (!state.offline) {
+    if (state.isAppShell && !state.offline) {
       checkForAppUpdate({ manual: false });
     }
   });
@@ -3178,12 +3196,14 @@ function registerPwaHooks() {
   });
   window.addEventListener('appinstalled', () => {
     state.pwaInstalled = true;
+    state.isAppShell = true;
     state.deferredInstallPrompt = null;
+    startAppUpdateLoop();
     render();
   });
   window.addEventListener('online', () => {
     state.offline = false;
-    checkForAppUpdate({ manual: false });
+    if (state.isAppShell) checkForAppUpdate({ manual: false });
     render();
   });
   window.addEventListener('offline', () => {
