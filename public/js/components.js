@@ -2086,9 +2086,9 @@ export function renderRepostView(state, lang, busyMap) {
                               <div class="flat-row-main">
                                 <div class="lr-av av-md tone-${esc(pm.tone)}">${pm.icon}</div>
                                 <div class="min-w-0 flex-1">
-                                  <strong class="row-title"><bdi class="ltr">${esc(s.name)}</bdi> ${lang === 'ps' ? '←' : '→'} <bdi>${esc(s.page_name)}</bdi></strong>
-                                  <div class="muted small-text ltr tabular">
-                                    <span>${esc(platformLabel(s.platform))}</span> · <span>${esc(t(`sort_${s.sort_order || 'newest'}`))}</span> · <span>≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m</span> · <span>${postedCount} ${esc(t('repostPostedLabel'))}</span> · <span>${queuedCount} ${esc(t('repostQueuedLabel'))}</span>${srcSlots.length ? ` · <span>${srcSlots.map((x) => esc(formatTime12h(x))).join(', ')}</span>` : ''}
+                                  <strong class="row-title"><bdi dir="ltr">${esc(s.name)}</bdi> ${lang === 'ps' ? '←' : '→'} <bdi dir="auto">${esc(s.page_name)}</bdi></strong>
+                                  <div class="muted small-text rp-meta-line tabular" dir="auto">
+                                    <span>${esc(platformLabel(s.platform))}</span><span class="desk-only-inline"> · ${esc(t(`sort_${s.sort_order || 'newest'}`))} · ≤${Math.round(Number(s.max_duration_sec || 300) / 60)}m</span> · <span><bdi dir="ltr">${postedCount}</bdi> ${esc(t('repostPostedLabel'))}</span> · <span><bdi dir="ltr">${queuedCount}</bdi> ${esc(t('repostQueuedLabel'))}</span>${srcSlots.length ? ` · <span class="rp-slots-txt">${srcSlots.map((x) => `<bdi dir="ltr">${esc(formatTime12h(x))}</bdi>`).join(', ')}</span>` : ''}
                                   </div>
                                   ${s.last_error ? `<div class="field-error small-text">${esc(s.last_error)}</div>` : ''}
                                 </div>
@@ -2106,16 +2106,16 @@ export function renderRepostView(state, lang, busyMap) {
 
                             <div class="flat-row-actions">
                               <button type="button" class="btn sm" data-action="confirm-repost-now" data-id="${s.id}" data-name="${esc(s.name)}" ${postingNow ? 'disabled' : ''}>
-                                ${postingNow ? icons.spinner() : icons.send()}<span>${esc(t('repostPostNowBtn'))}</span>
+                                ${postingNow ? icons.spinner() : icons.send()}<span class="desk-only-inline">${esc(t('repostPostNowBtn'))}</span><span class="mob-only-inline">${esc(t('repostPostShortBtn'))}</span>
                               </button>
                               <button type="button" class="btn sm" data-action="sync-repost-source" data-id="${s.id}" ${syncing ? 'disabled' : ''}>
-                                ${syncing ? icons.spinner() : icons.refresh()}<span>${esc(t('repostSyncBtn'))}</span>
+                                ${syncing ? icons.spinner() : icons.refresh()}<span class="desk-only-inline">${esc(t('repostSyncBtn'))}</span><span class="mob-only-inline">${esc(t('repostSyncShortBtn'))}</span>
                               </button>
                               <button type="button" class="btn sm" data-action="open-repost-queue" data-id="${s.id}" data-name="${esc(s.name)}">
-                                ${icons.video()}<span>${esc(t('repostViewQueueBtn'))}</span>
+                                ${icons.video()}<span class="desk-only-inline">${esc(t('repostViewQueueBtn'))}</span><span class="mob-only-inline">${esc(t('repostQueueShortBtn'))}</span>
                               </button>
                               <button type="button" class="btn sm" data-action="edit-repost-source" data-id="${s.id}">
-                                ${icons.edit()}<span>${esc(t('editPage'))}</span>
+                                ${icons.edit()}<span class="desk-only-inline">${esc(t('editPage'))}</span><span class="mob-only-inline">${esc(t('repostEditShortBtn'))}</span>
                               </button>
                               <button type="button" class="btn sm danger" data-action="confirm-delete-repost" data-id="${s.id}" data-name="${esc(s.name)}" aria-label="${esc(t('deleteBtn'))}">
                                 ${icons.trash()}
@@ -2747,7 +2747,7 @@ export function renderSettingsView(state, lang) {
             <div class="inf-row"><span>${esc(t('ccConnectedPages'))}</span><b class="ltr tabular">${pagesCount}</b></div>
             <div class="inf-row"><span>${esc(t('ccDriveStatus'))}</span><b class="tone-${driveOk ? 'gr' : 'am'}">${esc(driveOk ? t('ccEnabled') : t('googleNotConnected'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccCloudEngine'))}</span><b class="tone-${engineOk ? 'gr' : 'am'}">${esc(engineOk ? t('repostEngineOnline') : t('repostEngineNotSet'))}</b></div>
-            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.6.2')}</b></div>
+            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.6.3')}</b></div>
             ${
               state.desktopVersion
                 ? `<div class="inf-row"><span>${esc(t('desktopVersionLabel'))}</span><b class="ltr tabular">v${esc(state.desktopVersion)}</b></div>`

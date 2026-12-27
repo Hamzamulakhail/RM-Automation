@@ -1134,9 +1134,13 @@ function renderMobileHome(pages, globalPause) {
   const totalPages = (pages || []).length;
   const pct = plannedToday > 0 ? Math.min(100, Math.round((postedToday / plannedToday) * 100)) : 0;
   const activePct = totalPages > 0 ? Math.min(100, Math.round((activeCount / totalPages) * 100)) : 0;
-  const nextSub = earliestNext
-    ? t('ccNextPostAt', { time: formatTime12h(earliestNext.local) })
-    : t('noNextPlanned');
+  const nextTimeStr = earliestNext ? formatTime12h(earliestNext.local) : '';
+  const nextSubHtml = earliestNext
+    ? esc(t('ccNextPostAt', { time: '__TIME__' })).replace(
+        '__TIME__',
+        `<bdi dir="ltr" class="ltr tabular">${esc(nextTimeStr)}</bdi>`
+      )
+    : esc(t('noNextPlanned'));
 
   const previewPages = [...(pages || [])]
     .sort((a, b) => {
@@ -1217,10 +1221,10 @@ function renderMobileHome(pages, globalPause) {
         </div>
 
         <div class="mob-hero-meta">
-          <span class="ltr tabular">${totalPages}</span>
+          <span class="ltr tabular"><bdi dir="ltr">${totalPages}</bdi></span>
           <span>${esc(t('kpiPagesShort'))}</span>
           <span class="mob-hero-sep" aria-hidden="true">·</span>
-          <span>${esc(nextSub)}</span>
+          <span>${nextSubHtml}</span>
         </div>
       </section>
 
@@ -1269,7 +1273,7 @@ function renderMobileHome(pages, globalPause) {
                           ${renderAvatar(p.name, p.picture_url, 'md', tone)}
                           <div class="mob-page-copy">
                             <strong dir="auto">${esc(p.name)}</strong>
-                            <span class="mob-page-sub tabular">${m.posted}/${m.total} ${esc(t('kpiPostedShort'))} · <span dir="ltr">${esc(nextTxt)}</span></span>
+                            <span class="mob-page-sub tabular"><bdi dir="ltr">${m.posted}/${m.total}</bdi> ${esc(t('kpiPostedShort'))} · <bdi dir="ltr">${esc(nextTxt)}</bdi></span>
                           </div>
                         </button>
                         <button
@@ -1586,7 +1590,7 @@ function render() {
             ${state.busy.has('refresh') ? icons.spinner() : icons.refresh()}
           </button>
           <button type="button" id="langToggleBtn" class="btn sm top-lang-btn">
-            ${icons.globe()}<span>${esc(t('langToggle'))}</span>
+            ${icons.globe()}<span class="desk-only-inline">${esc(t('langToggle'))}</span><span class="mob-only-inline">${esc(t('langToggleShort'))}</span>
           </button>
           <button type="button" id="themeToggleBtn" class="ico-btn" aria-label="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}" title="${esc(isEffectiveDark() ? t('themeLight') : t('themeDark'))}">
             ${isEffectiveDark() ? icons.sun() : icons.moon()}
