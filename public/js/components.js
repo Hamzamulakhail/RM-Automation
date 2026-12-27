@@ -2747,33 +2747,50 @@ export function renderSettingsView(state, lang) {
             <div class="inf-row"><span>${esc(t('ccConnectedPages'))}</span><b class="ltr tabular">${pagesCount}</b></div>
             <div class="inf-row"><span>${esc(t('ccDriveStatus'))}</span><b class="tone-${driveOk ? 'gr' : 'am'}">${esc(driveOk ? t('ccEnabled') : t('googleNotConnected'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccCloudEngine'))}</span><b class="tone-${engineOk ? 'gr' : 'am'}">${esc(engineOk ? t('repostEngineOnline') : t('repostEngineNotSet'))}</b></div>
-            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.6.3')}</b></div>
+            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.7.0')}</b></div>
             ${
               state.desktopVersion
                 ? `<div class="inf-row"><span>${esc(t('desktopVersionLabel'))}</span><b class="ltr tabular">v${esc(state.desktopVersion)}</b></div>`
+                : ''
+            }
+            ${
+              state.androidVersion
+                ? `<div class="inf-row"><span>${esc(t('androidVersionLabel'))}</span><b class="ltr tabular">v${esc(state.androidVersion)} (${Number(state.androidVersionCode || 0)})</b></div>`
                 : ''
             }
           </div>
           <div class="mt-sm stack-xs">
             ${
               state.isAppShell
-                ? state.updateAvailable
-                  ? `<div class="update-status-box is-ready" role="status" aria-live="polite">
+                ? state.desktopUpdateDownloading || state.androidUpdateDownloading
+                  ? `<div class="update-status-box is-downloading" role="status" aria-live="polite">
                        <div class="update-status-msg">
-                         ${icons.sparkles()}
-                         <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateReadyShort'))}</span>
+                         ${icons.spinner()}
+                         <span>${esc(
+                           t('updateDownloadingMsg', {
+                             pct: state.androidUpdateDownloading
+                               ? state.androidUpdatePercent || 0
+                               : state.desktopUpdatePercent || 0,
+                           })
+                         )}</span>
                        </div>
-                       <button type="button" class="btn acc w-full" id="settingsApplyUpdateBtn" ${state.updateApplying ? 'disabled' : ''}>
-                         ${state.updateApplying ? icons.spinner() : icons.refresh()}
-                         <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateNowBtn'))}</span>
-                       </button>
                      </div>`
-                  : state.desktopUpdateDownloading
-                    ? `<div class="update-status-box is-downloading" role="status" aria-live="polite">
+                  : state.updateAvailable
+                    ? `<div class="update-status-box is-ready" role="status" aria-live="polite">
                          <div class="update-status-msg">
-                           ${icons.spinner()}
-                           <span>${esc(t('updateDownloadingMsg', { pct: state.desktopUpdatePercent || 0 }))}</span>
+                           ${icons.sparkles()}
+                           <span>${esc(
+                             state.updateApplying
+                               ? t('updatingAppMsg')
+                               : state.androidUpdateReady
+                                 ? t('androidUpdateReadyMsg')
+                                 : t('updateReadyShort')
+                           )}</span>
                          </div>
+                         <button type="button" class="btn acc w-full" id="settingsApplyUpdateBtn" ${state.updateApplying ? 'disabled' : ''}>
+                           ${state.updateApplying ? icons.spinner() : icons.refresh()}
+                           <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateNowBtn'))}</span>
+                         </button>
                        </div>`
                     : `${
                         state.updateCheckStatus === 'up-to-date'

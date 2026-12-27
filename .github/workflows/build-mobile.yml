@@ -3,6 +3,9 @@ name: Build RM Automation Mobile (Android APK)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -30,8 +33,36 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Pillow for icon & splash generation
+      - name: Install Pillow for HD icon & splash generation
         run: pip install --quiet pillow
+
+      - name: Read app version metadata
+        id: meta
+        run: |
+          node -e "
+            const fs = require('fs');
+            const v = JSON.parse(fs.readFileSync('../public/version.json', 'utf8')).version || '1.0.0';
+            const code = Number(process.env.GITHUB_RUN_NUMBER || 1) + 10;
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version=' + v + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'version_code=' + code + '\n');
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, 'tag=mobile-v' + v + '-b' + code + '\n');
+          "
+
+      - name: Prepare optional persistent release keystore
+        id: keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > release.keystore
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "ks_path=$(pwd)/release.keystore" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install mobile dependencies
         run: npm install
@@ -44,19 +75,67 @@ jobs:
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
 
-      - name: Generate real launcher icons, splash screens & fix status bar insets
+      - name: Generate crisp HD launcher icons, splash screens & native AppUpdater plugin
+        env:
+          RM_ANDROID_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          RM_ANDROID_VERSION_NAME: ${{ steps.meta.outputs.version }}
+          RM_KEYSTORE_PATH: ${{ steps.keystore.outputs.ks_path }}
+          RM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RM_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: python3 scripts/setup-android.py
 
-      - name: Build Debug APK
+      - name: Build Android APK
         working-directory: mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease
+          else
+            ./gradlew assembleDebug
+          fi
 
-      - name: Upload Android APK artifact
+      - name: Prepare release APK & mobile-latest.json metadata
+        run: |
+          mkdir -p release-out
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            cp android/app/build/outputs/apk/release/*.apk release-out/RM-Automation-Android.apk
+          else
+            cp android/app/build/outputs/apk/debug/*.apk release-out/RM-Automation-Android.apk
+          fi
+          node -e "
+            const fs = require('fs');
+            const size = fs.statSync('release-out/RM-Automation-Android.apk').size;
+            const meta = {
+              version: '${{ steps.meta.outputs.version }}',
+              versionCode: Number('${{ steps.meta.outputs.version_code }}'),
+              apkName: 'RM-Automation-Android.apk',
+              sizeBytes: size,
+              publishedAt: new Date().toISOString()
+            };
+            fs.writeFileSync('release-out/mobile-latest.json', JSON.stringify(meta, null, 2) + '\n');
+            console.log('Release metadata:', meta);
+          "
+
+      - name: Upload Android APK artifact backup
         uses: actions/upload-artifact@v4
         with:
           name: RM-Automation-Android-APK
-          path: mobile/android/app/build/outputs/apk/debug/*.apk
+          path: |
+            mobile/release-out/RM-Automation-Android.apk
+            mobile/release-out/mobile-latest.json
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release for in-app Android updates
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: RM Automation Mobile v${{ steps.meta.outputs.version }} (Build ${{ steps.meta.outputs.version_code }})
+          generate_release_notes: true
+          make_latest: 'false'
+          files: |
+            mobile/release-out/RM-Automation-Android.apk
+            mobile/release-out/mobile-latest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

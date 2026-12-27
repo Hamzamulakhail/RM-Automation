@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rm-automation-shell-v10';
+const CACHE_NAME = 'rm-automation-shell-v11';
 const NETWORK_TIMEOUT_MS = 4500;
 const APP_SHELL_URLS = [
   '/',

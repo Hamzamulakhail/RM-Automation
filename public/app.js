@@ -96,6 +96,13 @@ const state = {
   desktopUpdateDownloading: false,
   desktopUpdatePercent: 0,
   desktopUpdateVersion: '',
+  androidVersion: '',
+  androidVersionCode: 0,
+  androidUpdateReady: false,
+  androidUpdateVersion: '',
+  androidUpdateApkUrl: '',
+  androidUpdateDownloading: false,
+  androidUpdatePercent: 0,
   updateAvailable: false,
   updateApplying: false,
   checkingUpdate: false,
@@ -219,6 +226,11 @@ function applyPreferences() {
   root.dataset.accent = state.accent;
   root.dataset.density = state.density;
   document.getElementById('themeColorMeta')?.setAttribute('content', dark ? '#090a0d' : '#f6f7f9');
+  const splashSubEl = document.getElementById('bootSplashSub');
+  if (splashSubEl) {
+    splashSubEl.textContent = t('splashSubtitle');
+    splashSubEl.dir = state.lang === 'ps' ? 'rtl' : 'ltr';
+  }
   // Keep native Android / iOS status bar separated from WebView and matched to active theme
   const capStatus = window.Capacitor?.Plugins?.StatusBar;
   if (capStatus) {
@@ -629,21 +641,37 @@ function applyOfflineSnapshot(snap) {
 
 const bootStartMs = Date.now();
 let bootSplashHidden = false;
+const isNativeCapacitor = Boolean(
+  window.Capacitor?.isNativePlatform?.() ||
+  window.Capacitor?.platform === 'android' ||
+  window.Capacitor?.platform === 'ios'
+);
+// On native Android, keep only the single HD native SplashScreen — zero double logo, zero black gap!
+if (isNativeCapacitor) {
+  document.getElementById('bootSplash')?.remove();
+}
+
 function hideBootSplash({ immediate = false } = {}) {
   if (bootSplashHidden) return;
   bootSplashHidden = true;
   const el = document.getElementById('bootSplash');
-  try {
-    window.Capacitor?.Plugins?.SplashScreen?.hide?.({ fadeOutDuration: 220 })?.catch?.(() => {});
-  } catch {
-    // ignore if plugin unavailable
+  const finishNative = () => {
+    try {
+      window.Capacitor?.Plugins?.SplashScreen?.hide?.({ fadeOutDuration: 280 })?.catch?.(() => {});
+    } catch {
+      // ignore if plugin unavailable
+    }
+  };
+  if (isNativeCapacitor || !el) {
+    requestAnimationFrame(() => requestAnimationFrame(finishNative));
+    return;
   }
-  if (!el) return;
   const elapsed = Date.now() - bootStartMs;
-  const delay = immediate ? 0 : Math.max(0, 480 - elapsed);
+  const delay = immediate ? 0 : Math.max(0, 380 - elapsed);
   setTimeout(() => {
+    finishNative();
     el.classList.add('is-done');
-    setTimeout(() => el.remove(), 420);
+    setTimeout(() => el.remove(), 380);
   }, delay);
 }
 setTimeout(() => hideBootSplash({ immediate: true }), 4200);
@@ -1558,7 +1586,7 @@ function render() {
       <div class="main">
         <header class="top">
           <div class="top-mob-brand">
-            <div class="top-mob-logo"><img src="/assets/logo.png" alt="RM Automation" /></div>
+            <div class="top-mob-logo"><img src="/pwa-512x512.png" alt="RM Automation" /></div>
             <div class="top-mob-copy">
               <b>${esc(t('appName'))}</b>
               <span class="top-mob-status ${globalPaused ? 'is-paused' : ''}">
@@ -1607,20 +1635,26 @@ function render() {
         </header>
 
         ${
-          state.isAppShell && (state.updateAvailable || state.desktopUpdateDownloading)
+          state.isAppShell && (state.updateAvailable || state.desktopUpdateDownloading || state.androidUpdateDownloading)
             ? `<div class="update-banner" role="status" aria-live="polite">
                  <div class="update-banner-main">
-                   ${state.desktopUpdateDownloading && !state.updateAvailable ? icons.spinner() : icons.sparkles()}
+                   ${state.desktopUpdateDownloading || state.androidUpdateDownloading ? icons.spinner() : icons.sparkles()}
                    <span>${esc(
-                     state.updateApplying
-                       ? t('updatingAppMsg')
-                       : state.updateAvailable
-                         ? t('updateAvailableMsg')
-                         : t('updateDownloadingMsg', { pct: state.desktopUpdatePercent || 0 })
+                     state.desktopUpdateDownloading || state.androidUpdateDownloading
+                       ? t('updateDownloadingMsg', {
+                           pct: state.androidUpdateDownloading
+                             ? state.androidUpdatePercent || 0
+                             : state.desktopUpdatePercent || 0,
+                         })
+                       : state.updateApplying
+                         ? t('updatingAppMsg')
+                         : state.androidUpdateReady
+                           ? t('androidUpdateReadyMsg')
+                           : t('updateAvailableMsg')
                    )}</span>
                  </div>
                  ${
-                   state.updateAvailable
+                   state.updateAvailable && !state.desktopUpdateDownloading && !state.androidUpdateDownloading
                      ? `<button type="button" id="applyUpdateBtn" class="btn sm acc" ${state.updateApplying ? 'disabled' : ''}>
                           ${state.updateApplying ? icons.spinner() : icons.refresh()}
                           <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateNowBtn'))}</span>
@@ -3349,7 +3383,9 @@ async function checkForAppUpdate({ manual = false } = {}) {
     state.checkingUpdate = true;
     render();
   }
-  let found = Boolean(state.updateAvailable || state.desktopUpdateReady || waitingSw);
+  let found = Boolean(
+    state.updateAvailable || state.desktopUpdateReady || state.androidUpdateReady || waitingSw
+  );
   try {
     if (window.RMDesktop?.isDesktop && typeof window.RMDesktop.checkForUpdates === 'function') {
       const desktopRes = await window.RMDesktop.checkForUpdates().catch(() => null);
@@ -3357,6 +3393,30 @@ async function checkForAppUpdate({ manual = false } = {}) {
         state.desktopUpdateReady = true;
         if (desktopRes.version) state.desktopUpdateVersion = desktopRes.version;
         found = true;
+      }
+    }
+    const androidUpdater = window.Capacitor?.Plugins?.AppUpdater;
+    if (androidUpdater) {
+      if (!state.androidVersionCode && typeof androidUpdater.getInstalledVersion === 'function') {
+        const info = await androidUpdater.getInstalledVersion().catch(() => null);
+        if (info) {
+          state.androidVersion = String(info.versionName || '');
+          state.androidVersionCode = Number(info.versionCode || 0);
+        }
+      }
+      const mr = await fetch(`/api/app/mobile-release?t=${Date.now()}`, { cache: 'no-store' }).catch(() => null);
+      if (mr?.ok) {
+        const rel = await mr.json().catch(() => null);
+        if (
+          rel?.available &&
+          rel.apkUrl &&
+          Number(rel.versionCode || 0) > Number(state.androidVersionCode || 0)
+        ) {
+          state.androidUpdateReady = true;
+          state.androidUpdateVersion = String(rel.version || '');
+          state.androidUpdateApkUrl = String(rel.apkUrl || '');
+          found = true;
+        }
       }
     }
     if (swRegistration) {
@@ -3395,7 +3455,7 @@ async function checkForAppUpdate({ manual = false } = {}) {
     state.updateCheckStatus = 'available';
     if (manual) showToast(t('updateFoundToast'));
     render();
-  } else if (state.desktopUpdateDownloading) {
+  } else if (state.desktopUpdateDownloading || state.androidUpdateDownloading) {
     state.updateCheckStatus = 'downloading';
     render();
   } else if (manual) {
@@ -3406,7 +3466,33 @@ async function checkForAppUpdate({ manual = false } = {}) {
 }
 
 async function applyAppUpdate() {
-  if (state.updateApplying) return;
+  if (state.updateApplying || state.androidUpdateDownloading) return;
+
+  const androidUpdater = window.Capacitor?.Plugins?.AppUpdater;
+  if (androidUpdater && state.androidUpdateReady && state.androidUpdateApkUrl) {
+    state.androidUpdateDownloading = true;
+    state.androidUpdatePercent = 0;
+    state.updateCheckStatus = 'downloading';
+    render();
+    try {
+      const res = await androidUpdater.downloadAndInstall({
+        url: state.androidUpdateApkUrl,
+        version: state.androidUpdateVersion,
+      });
+      state.androidUpdateDownloading = false;
+      if (res?.needsPermission) {
+        showToast(t('androidUpdatePermHint'));
+      }
+      render();
+      return;
+    } catch {
+      state.androidUpdateDownloading = false;
+      showToast(t('androidUpdateErrorMsg'));
+      render();
+      return;
+    }
+  }
+
   state.updateApplying = true;
   render();
   saveLastTab(state.tab);
@@ -3452,6 +3538,29 @@ function startAppUpdateLoop() {
 }
 
 function registerPwaHooks() {
+  const androidUpdater = window.Capacitor?.Plugins?.AppUpdater;
+  if (androidUpdater) {
+    if (typeof androidUpdater.getInstalledVersion === 'function') {
+      androidUpdater
+        .getInstalledVersion()
+        .then((info) => {
+          if (info) {
+            state.androidVersion = String(info.versionName || '');
+            state.androidVersionCode = Number(info.versionCode || 0);
+          }
+        })
+        .catch(() => {});
+    }
+    if (typeof androidUpdater.addListener === 'function') {
+      androidUpdater.addListener('downloadProgress', (evt) => {
+        state.androidUpdateDownloading = true;
+        state.androidUpdatePercent = Math.max(0, Math.min(100, Number(evt?.percent || 0)));
+        state.updateCheckStatus = 'downloading';
+        render();
+      });
+    }
+  }
+
   if (window.RMDesktop?.isDesktop) {
     if (typeof window.RMDesktop.getVersion === 'function') {
       window.RMDesktop.getVersion()

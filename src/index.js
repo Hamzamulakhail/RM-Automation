@@ -3172,6 +3172,81 @@ async function handleSkipRepostQueueItem(request, env, auth, itemId) {
   return jsonResponse({ ok: true, status: nextStatus });
 }
 
+const MOBILE_RELEASES_API = 'https://api.github.com/repos/Hamzamulakhail/RM-Automation/releases?per_page=15';
+
+async function handleMobileReleaseInfo(request, ctx) {
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+  const cacheKey = new Request(new URL('/__cache/mobile-release', request.url).toString(), { method: 'GET' });
+  if (cache) {
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) return hit;
+    } catch {
+      // continue to live fetch
+    }
+  }
+
+  try {
+    const res = await fetch(MOBILE_RELEASES_API, {
+      headers: {
+        'User-Agent': 'RM-Automation-Worker',
+        Accept: 'application/vnd.github+json',
+      },
+    });
+    if (!res.ok) {
+      return jsonResponse({ available: false }, 200);
+    }
+    const releases = await res.json();
+    if (!Array.isArray(releases)) {
+      return jsonResponse({ available: false }, 200);
+    }
+
+    let best = null;
+    for (const rel of releases) {
+      if (rel?.draft || rel?.prerelease) continue;
+      const assets = Array.isArray(rel?.assets) ? rel.assets : [];
+      const apk = assets.find((a) => String(a?.name || '').toLowerCase().endsWith('.apk'));
+      const metaAsset = assets.find((a) => String(a?.name || '').toLowerCase() === 'mobile-latest.json');
+      if (!apk || !metaAsset) continue;
+
+      const apkUrl = String(apk.browser_download_url || '');
+      const metaUrl = String(metaAsset.browser_download_url || '');
+      if (!apkUrl.startsWith('https://github.com/') || !metaUrl.startsWith('https://github.com/')) continue;
+
+      let meta = null;
+      try {
+        const mr = await fetch(metaUrl, { headers: { 'User-Agent': 'RM-Automation-Worker' } });
+        if (mr.ok) meta = await mr.json();
+      } catch {
+        meta = null;
+      }
+
+      const versionCode = Number(meta?.versionCode || 0);
+      if (!best || versionCode > best.versionCode) {
+        best = {
+          available: true,
+          version: String(meta?.version || rel.tag_name || '').replace(/^mobile-v/i, ''),
+          versionCode,
+          apkUrl,
+          sizeBytes: Number(meta?.sizeBytes || apk.size || 0),
+          tagName: String(rel.tag_name || ''),
+          publishedAt: String(meta?.publishedAt || rel.published_at || ''),
+        };
+      }
+      if (best && best.versionCode > 0) break;
+    }
+
+    const out = jsonResponse(best || { available: false }, 200);
+    out.headers.set('Cache-Control', 'public, max-age=300');
+    if (cache && ctx?.waitUntil) {
+      ctx.waitUntil(cache.put(cacheKey, out.clone()).catch(() => {}));
+    }
+    return out;
+  } catch {
+    return jsonResponse({ available: false }, 200);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     try {
@@ -3196,6 +3271,9 @@ export default {
       }
       if (path === '/api/logout' && method === 'POST') {
         return handleLogout(request, env);
+      }
+      if (path === '/api/app/mobile-release' && method === 'GET') {
+        return handleMobileReleaseInfo(request, ctx);
       }
 
       // Redirect /privacy-policy alias cleanly to /privacy (served by static assets)

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ps" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -11,16 +11,16 @@
       display: grid;
       place-items: center;
       background:
-        radial-gradient(420px 300px at 50% 24%, rgba(59, 130, 246, 0.2), transparent 72%),
+        radial-gradient(420px 300px at 50% 24%, rgba(59, 130, 246, 0.22), transparent 72%),
         #090a0d;
       color: #f4f6fa;
-      font-family: 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
       padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px));
     }
     .card {
       width: 100%;
       max-width: 380px;
-      background: rgba(17, 20, 28, 0.9);
+      background: rgba(17, 20, 28, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 26px;
       padding: 32px 24px;
@@ -29,8 +29,8 @@
     }
     .logo-wrap {
       position: relative;
-      width: 92px;
-      height: 92px;
+      width: 98px;
+      height: 98px;
       margin: 0 auto 18px;
       display: grid;
       place-items: center;
@@ -44,29 +44,15 @@
       animation: pulse 2s ease-in-out infinite;
     }
     .icon {
-      width: 76px;
-      height: 76px;
+      width: 82px;
+      height: 82px;
       border-radius: 99px;
       object-fit: cover;
       border: 1px solid rgba(255, 255, 255, 0.16);
     }
-    h1 {
-      font-size: 21px;
-      font-weight: 800;
-      margin-bottom: 8px;
-    }
-    p {
-      font-size: 13.5px;
-      line-height: 1.65;
-      color: #a0a8ba;
-      margin-bottom: 20px;
-    }
-    .status {
-      font-size: 12px;
-      color: #fbbf24;
-      margin-bottom: 18px;
-      min-height: 18px;
-    }
+    h1 { font-size: 21px; font-weight: 800; margin-bottom: 8px; }
+    p { font-size: 13.5px; line-height: 1.6; color: #a0a8ba; margin-bottom: 18px; }
+    .status { font-size: 12px; color: #fbbf24; margin-bottom: 18px; min-height: 18px; }
     button {
       width: 100%;
       min-height: 48px;
@@ -82,7 +68,7 @@
     }
     button:active { transform: scale(0.97); }
     @keyframes pulse {
-      0%, 100% { transform: scale(1); opacity: 0.7; }
+      0%, 100% { transform: scale(1); opacity: 0.72; }
       50% { transform: scale(1.07); opacity: 1; }
     }
   </style>
@@ -93,29 +79,53 @@
       <div class="logo-ring"></div>
       <img class="icon" src="icon.png" alt="RM Automation" />
     </div>
-    <h1>انټرنېټ وصل نه دی</h1>
-    <p>اپلیکیشن چمتو دی. کله چې انټرنېټ وصل شي، کار به په خپله پیل او تازه شي.</p>
-    <div class="status" id="st">د انټرنېټ په تمه...</div>
-    <button type="button" id="retryBtn">اوس بیا هڅه وکړئ</button>
+    <h1 id="title">No Internet Connection</h1>
+    <p id="desc">RM Automation is ready and will reconnect automatically as soon as your internet returns.</p>
+    <div class="status" id="st">Waiting for connection...</div>
+    <button type="button" id="retryBtn">Retry Now</button>
   </div>
   <script>
     const TARGET = 'https://mulakhail.rmautomation.workers.dev';
+    const lang = (localStorage.getItem('pp_lang') === 'ps') ? 'ps' : 'en';
+    const copy = lang === 'ps' ? {
+      title: 'انټرنېټ وصل نه دی',
+      desc: 'اپلیکیشن چمتو دی. کله چې انټرنېټ وصل شي، په خپله به خلاص او تازه شي.',
+      wait: 'د انټرنېټ په تمه...',
+      checking: 'اتصال کتل کېږي...',
+      connected: 'انټرنېټ وصل شو — خلاصېږي...',
+      still: 'لا هم آفلاین یاست — په خپله به وصل شي.',
+      btn: 'اوس بیا هڅه وکړئ',
+    } : {
+      title: 'No Internet Connection',
+      desc: 'RM Automation is ready and will reconnect automatically as soon as your internet returns.',
+      wait: 'Waiting for connection...',
+      checking: 'Checking connection...',
+      connected: 'Connected — opening app...',
+      still: 'Still offline — retrying automatically.',
+      btn: 'Retry Now',
+    };
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ps' ? 'rtl' : 'ltr';
+    document.getElementById('title').textContent = copy.title;
+    document.getElementById('desc').textContent = copy.desc;
     const st = document.getElementById('st');
     const btn = document.getElementById('retryBtn');
+    st.textContent = copy.wait;
+    btn.textContent = copy.btn;
     let busy = false;
     async function tryConnect() {
       if (busy) return;
       busy = true;
-      st.textContent = 'اتصال کتل کېږي...';
+      st.textContent = copy.checking;
       try {
         const res = await fetch(TARGET + '/version.json', { cache: 'no-store' });
         if (res && res.ok) {
-          st.textContent = 'انټرنېټ وصل شو — خلاصېږي...';
+          st.textContent = copy.connected;
           window.location.replace(TARGET);
           return;
         }
       } catch (_) {}
-      st.textContent = 'لا هم آفلاین یاست — په خپله به وصل شي.';
+      st.textContent = copy.still;
       busy = false;
     }
     btn.addEventListener('click', tryConnect);

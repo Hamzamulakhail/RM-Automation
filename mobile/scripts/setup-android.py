@@ -1,99 +1,119 @@
 #!/usr/bin/env python3
 """
-Configure Android native assets & system bar separation for RM Automation:
-1. Generates crisp launcher icons (legacy, round, adaptive foreground) from public/pwa-512x512.png
-2. Generates branded dark obsidian splash drawables (portrait & landscape)
-3. Patches styles.xml and MainActivity.java so content never scrolls behind the status bar / battery / wifi icons
+Configure Android native branding, HD assets, status bar separation,
+and full in-app APK auto-updater plugin for RM Automation.
 """
 
-from pathlib import Path
+import os
 import re
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-RES_DIR = ROOT / "android" / "app" / "src" / "main" / "res"
-MAIN_JAVA_CANDIDATES = list((ROOT / "android" / "app" / "src" / "main" / "java").rglob("MainActivity.java"))
+ANDROID_DIR = ROOT / "android"
+APP_DIR = ANDROID_DIR / "app"
+MAIN_DIR = APP_DIR / "src" / "main"
+RES_DIR = MAIN_DIR / "res"
+MANIFEST_PATH = MAIN_DIR / "AndroidManifest.xml"
+BUILD_GRADLE_PATH = APP_DIR / "build.gradle"
+MAIN_JAVA_CANDIDATES = list((MAIN_DIR / "java").rglob("MainActivity.java"))
 
 BG_COLOR = (9, 10, 13, 255)      # #090a0d
-GLOW_COLOR = (59, 130, 246, 78)  # subtle brand blue glow
+GLOW_COLOR = (59, 130, 246, 84)  # crisp brand blue aura
 ICON_SRC = ROOT.parent / "public" / "pwa-512x512.png"
-MASKABLE_SRC = ROOT.parent / "public" / "pwa-maskable-512x512.png"
 
 
-def make_rounded_icon(src: Image.Image, size: int, radius_ratio: float = 0.22) -> Image.Image:
-    base = Image.new("RGBA", (size, size), BG_COLOR)
-    inner = src.resize((size, size), Image.Resampling.LANCZOS).convert("RGBA")
+def extract_clean_logo(src: Image.Image) -> Image.Image:
+    """
+    Crops cleanly inside the source rounded-square icon corners so zero
+    white corner pixels ever appear in launcher icons or splash drawables.
+    """
+    rgba = src.convert("RGBA")
+    w, h = rgba.size
+    # Trim a tiny 3% margin where original rounded mask could leave white edge pixels
+    trim = max(2, int(round(min(w, h) * 0.03)))
+    cropped = rgba.crop((trim, trim, w - trim, h - trim))
+    # Resize high-quality square then apply razor-sharp anti-aliased circular mask
+    sz = max(cropped.size)
+    hi = cropped.resize((sz * 2, sz * 2), Image.Resampling.LANCZOS)
+    mask = Image.new("L", (sz * 2, sz * 2), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, sz * 2 - 1, sz * 2 - 1], fill=255)
+    clean = Image.new("RGBA", (sz * 2, sz * 2), (0, 0, 0, 0))
+    clean.paste(hi, (0, 0), mask)
+    return clean.resize((sz, sz), Image.Resampling.LANCZOS)
+
+
+def make_rounded_icon(clean_src: Image.Image, size: int) -> Image.Image:
+    canvas = Image.new("RGBA", (size, size), BG_COLOR)
+    inner_sz = int(round(size * 0.90))
+    logo = clean_src.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+    offset = (size - inner_sz) // 2
+    canvas.paste(logo, (offset, offset), logo)
+    # Apply clean rounded-square launcher mask
     mask = Image.new("L", (size, size), 0)
-    draw = ImageDraw.Draw(mask)
-    r = int(round(size * radius_ratio))
-    draw.rounded_rectangle([0, 0, size - 1, size - 1], radius=r, fill=255)
-    base.paste(inner, (0, 0), mask)
-    return base
+    ImageDraw.Draw(mask).rounded_rectangle(
+        [0, 0, size - 1, size - 1],
+        radius=int(round(size * 0.22)),
+        fill=255,
+    )
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(canvas, (0, 0), mask)
+    return out
 
 
-def make_round_icon(src: Image.Image, size: int) -> Image.Image:
-    base = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    inner = src.resize((size, size), Image.Resampling.LANCZOS).convert("RGBA")
+def make_round_icon(clean_src: Image.Image, size: int) -> Image.Image:
+    canvas = Image.new("RGBA", (size, size), BG_COLOR)
+    inner_sz = int(round(size * 0.90))
+    logo = clean_src.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+    offset = (size - inner_sz) // 2
+    canvas.paste(logo, (offset, offset), logo)
     mask = Image.new("L", (size, size), 0)
-    draw = ImageDraw.Draw(mask)
-    draw.ellipse([0, 0, size - 1, size - 1], fill=255)
-    base.paste(inner, (0, 0), mask)
-    return base
+    ImageDraw.Draw(mask).ellipse([0, 0, size - 1, size - 1], fill=255)
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    out.paste(canvas, (0, 0), mask)
+    return out
 
 
-def make_adaptive_foreground(src: Image.Image, size: int) -> Image.Image:
+def make_adaptive_foreground(clean_src: Image.Image, size: int) -> Image.Image:
+    # Adaptive safe zone is ~66%; fill 68% crisply with zero clipping & zero white edges
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    # Keep logo inside Android's 66% adaptive safe zone with crisp padding
-    inner_size = int(round(size * 0.62))
-    logo = src.resize((inner_size, inner_size), Image.Resampling.LANCZOS).convert("RGBA")
-    mask = Image.new("L", (inner_size, inner_size), 0)
-    draw = ImageDraw.Draw(mask)
-    draw.ellipse([0, 0, inner_size - 1, inner_size - 1], fill=255)
-    offset = (size - inner_size) // 2
-    canvas.paste(logo, (offset, offset), mask)
+    inner_sz = int(round(size * 0.68))
+    logo = clean_src.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+    offset = (size - inner_sz) // 2
+    canvas.paste(logo, (offset, offset), logo)
     return canvas
 
 
-def make_splash(src: Image.Image, width: int, height: int) -> Image.Image:
+def make_splash(clean_src: Image.Image, width: int, height: int) -> Image.Image:
     canvas = Image.new("RGBA", (width, height), BG_COLOR)
     short = min(width, height)
-
-    # Soft centered blue aura glow
-    glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(glow_layer)
-    gr = int(short * 0.34)
     cx, cy = width // 2, height // 2
-    gdraw.ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=GLOW_COLOR)
-    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=max(12, int(short * 0.14))))
-    canvas = Image.alpha_composite(canvas, glow_layer)
 
-    # Crisp centered circular logo with thin subtle ring
-    logo_size = int(short * 0.34)
-    ring_pad = max(4, int(logo_size * 0.06))
+    # Soft radial blue glow
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    gr = int(short * 0.34)
+    ImageDraw.Draw(glow).ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=GLOW_COLOR)
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=max(16, int(short * 0.14))))
+    canvas = Image.alpha_composite(canvas, glow)
+
+    # Crisp centered HD logo + subtle glowing ring
+    logo_size = int(short * 0.38)
+    ring_pad = max(6, int(logo_size * 0.055))
     ring_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    rdraw = ImageDraw.Draw(ring_layer)
     rr = logo_size // 2 + ring_pad
-    rdraw.ellipse(
+    ImageDraw.Draw(ring_layer).ellipse(
         [cx - rr, cy - rr, cx + rr, cy + rr],
-        outline=(59, 130, 246, 130),
-        width=max(2, int(short * 0.006)),
+        outline=(96, 165, 250, 150),
+        width=max(2, int(short * 0.0055)),
     )
     canvas = Image.alpha_composite(canvas, ring_layer)
 
-    logo = src.resize((logo_size, logo_size), Image.Resampling.LANCZOS).convert("RGBA")
-    mask = Image.new("L", (logo_size, logo_size), 0)
-    mdraw = ImageDraw.Draw(mask)
-    mdraw.ellipse([0, 0, logo_size - 1, logo_size - 1], fill=255)
-    canvas.paste(logo, (cx - logo_size // 2, cy - logo_size // 2), mask)
+    logo = clean_src.resize((logo_size, logo_size), Image.Resampling.LANCZOS)
+    canvas.paste(logo, (cx - logo_size // 2, cy - logo_size // 2), logo)
     return canvas.convert("RGB")
 
 
-def generate_icons():
-    if not ICON_SRC.exists():
-        raise FileNotFoundError(f"Missing icon source: {ICON_SRC}")
-    src = Image.open(ICON_SRC).convert("RGBA")
-    fg_src = Image.open(MASKABLE_SRC).convert("RGBA") if MASKABLE_SRC.exists() else src
-
+def generate_icons(clean_src: Image.Image):
     densities = {
         "mdpi": (48, 108),
         "hdpi": (72, 162),
@@ -104,9 +124,9 @@ def generate_icons():
     for name, (legacy_sz, fg_sz) in densities.items():
         d = RES_DIR / f"mipmap-{name}"
         d.mkdir(parents=True, exist_ok=True)
-        make_rounded_icon(src, legacy_sz).save(d / "ic_launcher.png", "PNG")
-        make_round_icon(src, legacy_sz).save(d / "ic_launcher_round.png", "PNG")
-        make_adaptive_foreground(fg_src, fg_sz).save(d / "ic_launcher_foreground.png", "PNG")
+        make_rounded_icon(clean_src, legacy_sz).save(d / "ic_launcher.png", "PNG", compress_level=3)
+        make_round_icon(clean_src, legacy_sz).save(d / "ic_launcher_round.png", "PNG", compress_level=3)
+        make_adaptive_foreground(clean_src, fg_sz).save(d / "ic_launcher_foreground.png", "PNG", compress_level=3)
 
     anydpi = RES_DIR / "mipmap-anydpi-v26"
     anydpi.mkdir(parents=True, exist_ok=True)
@@ -128,29 +148,28 @@ def generate_icons():
 </resources>
 """
     (values / "ic_launcher_background.xml").write_text(bg_xml, encoding="utf-8")
-    print("Generated Android launcher icons (legacy, round, adaptive).")
+    print("Generated crisp HD Android launcher icons (zero white edges).")
 
 
-def generate_splashes():
-    src = Image.open(ICON_SRC).convert("RGBA")
+def generate_splashes(clean_src: Image.Image):
     targets = {
-        "drawable": (720, 1280),
-        "drawable-port-mdpi": (320, 480),
-        "drawable-port-hdpi": (480, 800),
-        "drawable-port-xhdpi": (720, 1280),
-        "drawable-port-xxhdpi": (960, 1600),
-        "drawable-port-xxxhdpi": (1280, 1920),
-        "drawable-land-mdpi": (480, 320),
-        "drawable-land-hdpi": (800, 480),
-        "drawable-land-xhdpi": (1280, 720),
-        "drawable-land-xxhdpi": (1600, 960),
-        "drawable-land-xxxhdpi": (1920, 1280),
+        "drawable": (1080, 1920),
+        "drawable-port-mdpi": (480, 800),
+        "drawable-port-hdpi": (720, 1280),
+        "drawable-port-xhdpi": (960, 1600),
+        "drawable-port-xxhdpi": (1080, 1920),
+        "drawable-port-xxxhdpi": (1440, 2560),
+        "drawable-land-mdpi": (800, 480),
+        "drawable-land-hdpi": (1280, 720),
+        "drawable-land-xhdpi": (1600, 960),
+        "drawable-land-xxhdpi": (1920, 1080),
+        "drawable-land-xxxhdpi": (2560, 1440),
     }
     for folder, (w, h) in targets.items():
         d = RES_DIR / folder
         d.mkdir(parents=True, exist_ok=True)
-        make_splash(src, w, h).save(d / "splash.png", "PNG", optimize=True)
-    print("Generated Android branded splash drawables.")
+        make_splash(clean_src, w, h).save(d / "splash.png", "PNG", compress_level=3)
+    print("Generated crisp HD Android splash drawables.")
 
 
 def patch_styles():
@@ -190,7 +209,6 @@ def patch_styles():
 """
     styles_path.write_text(xml, encoding="utf-8")
 
-    # Separate v35 override for Android 15+ edge-to-edge opt-out
     v35_dir = RES_DIR / "values-v35"
     v35_dir.mkdir(parents=True, exist_ok=True)
     v35_xml = """<?xml version="1.0" encoding="utf-8"?>
@@ -219,10 +237,75 @@ def patch_styles():
 </resources>
 """
     (v35_dir / "styles.xml").write_text(v35_xml, encoding="utf-8")
-    print("Patched Android styles.xml + values-v35/styles.xml for safe status bar separation & splash.")
+    print("Patched styles.xml + values-v35/styles.xml.")
 
 
-def patch_main_activity():
+def patch_manifest_and_file_paths():
+    xml_dir = RES_DIR / "xml"
+    xml_dir.mkdir(parents=True, exist_ok=True)
+    file_paths = xml_dir / "file_paths.xml"
+    file_paths.write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path name="my_images" path="." />
+    <cache-path name="my_cache_images" path="." />
+    <cache-path name="apk_updates" path="updates/" />
+</paths>
+""",
+        encoding="utf-8",
+    )
+
+    if not MANIFEST_PATH.exists():
+        print("AndroidManifest.xml not found, skipping.")
+        return
+    manifest = MANIFEST_PATH.read_text(encoding="utf-8")
+    if "REQUEST_INSTALL_PACKAGES" not in manifest:
+        manifest = manifest.replace(
+            "</manifest>",
+            '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>',
+        )
+    MANIFEST_PATH.write_text(manifest, encoding="utf-8")
+    print("Patched AndroidManifest.xml (REQUEST_INSTALL_PACKAGES) & file_paths.xml.")
+
+
+def patch_build_gradle():
+    if not BUILD_GRADLE_PATH.exists():
+        print("app/build.gradle not found, skipping.")
+        return
+    gradle = BUILD_GRADLE_PATH.read_text(encoding="utf-8")
+    ver_code = os.environ.get("RM_ANDROID_VERSION_CODE", "").strip()
+    ver_name = os.environ.get("RM_ANDROID_VERSION_NAME", "").strip()
+    if ver_code.isdigit():
+        gradle = re.sub(r"versionCode\s+\d+", f"versionCode {ver_code}", gradle, count=1)
+    if ver_name:
+        gradle = re.sub(r'versionName\s+"[^"]+"', f'versionName "{ver_name}"', gradle, count=1)
+
+    ks_path = os.environ.get("RM_KEYSTORE_PATH", "").strip()
+    ks_pass = os.environ.get("RM_KEYSTORE_PASSWORD", "").strip()
+    key_alias = os.environ.get("RM_KEY_ALIAS", "").strip()
+    key_pass = os.environ.get("RM_KEY_PASSWORD", "").strip()
+    if ks_path and ks_pass and key_alias and key_pass and "signingConfigs" not in gradle:
+        signing_block = f"""
+    signingConfigs {{
+        release {{
+            storeFile file("{ks_path}")
+            storePassword "{ks_pass}"
+            keyAlias "{key_alias}"
+            keyPassword "{key_pass}"
+        }}
+    }}
+"""
+        gradle = gradle.replace("buildTypes {", signing_block + "\n    buildTypes {", 1)
+        gradle = gradle.replace(
+            "minifyEnabled false",
+            "minifyEnabled false\n            signingConfig signingConfigs.release",
+            1,
+        )
+    BUILD_GRADLE_PATH.write_text(gradle, encoding="utf-8")
+    print(f"Patched app/build.gradle (versionCode={ver_code or 'default'}, versionName={ver_name or 'default'}).")
+
+
+def write_updater_plugin_and_main_activity():
     if not MAIN_JAVA_CANDIDATES:
         print("MainActivity.java not found, skipping.")
         return
@@ -231,7 +314,157 @@ def patch_main_activity():
     pkg_match = re.search(r"package\s+([^;]+);", original)
     pkg = pkg_match.group(1).strip() if pkg_match else "com.rmautomation.app"
 
-    java_code = f"""package {pkg};
+    plugin_code = f"""package {pkg};
+
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+@CapacitorPlugin(name = "AppUpdater")
+public class AppUpdaterPlugin extends Plugin {{
+
+    @PluginMethod
+    public void getInstalledVersion(PluginCall call) {{
+        try {{
+            PackageInfo info = getContext().getPackageManager()
+                .getPackageInfo(getContext().getPackageName(), 0);
+            long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? info.getLongVersionCode()
+                : info.versionCode;
+            JSObject ret = new JSObject();
+            ret.put("versionName", info.versionName != null ? info.versionName : "1.0.0");
+            ret.put("versionCode", code);
+            call.resolve(ret);
+        }} catch (Exception e) {{
+            call.reject("Unable to read installed version", e);
+        }}
+    }}
+
+    @PluginMethod
+    public void downloadAndInstall(PluginCall call) {{
+        String rawUrl = call.getString("url", "");
+        if (rawUrl == null || !rawUrl.startsWith("https://")) {{
+            call.reject("Valid HTTPS APK URL is required");
+            return;
+        }}
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !getContext().getPackageManager().canRequestPackageInstalls()) {{
+            Intent permIntent = new Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(permIntent);
+            JSObject ret = new JSObject();
+            ret.put("started", false);
+            ret.put("needsPermission", true);
+            call.resolve(ret);
+            return;
+        }}
+
+        new Thread(() -> {{
+            HttpURLConnection conn = null;
+            try {{
+                File updateDir = new File(getContext().getCacheDir(), "updates");
+                if (!updateDir.exists()) updateDir.mkdirs();
+                File apkFile = new File(updateDir, "RM-Automation-latest.apk");
+                if (apkFile.exists()) apkFile.delete();
+
+                String targetUrl = rawUrl;
+                int redirects = 0;
+                while (redirects < 6) {{
+                    URL url = new URL(targetUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "RM-Automation-Android-Updater");
+                    int code = conn.getResponseCode();
+                    if (code == HttpURLConnection.HTTP_MOVED_TEMP
+                            || code == HttpURLConnection.HTTP_MOVED_PERM
+                            || code == HttpURLConnection.HTTP_SEE_OTHER
+                            || code == 307 || code == 308) {{
+                        String next = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (next == null || !next.startsWith("https://")) {{
+                            throw new Exception("Invalid redirect URL");
+                        }}
+                        targetUrl = next;
+                        redirects++;
+                        continue;
+                    }}
+                    if (code < 200 || code >= 300) {{
+                        throw new Exception("Download failed (HTTP " + code + ")");
+                    }}
+                    break;
+                }}
+
+                long total = conn.getContentLengthLong();
+                long downloaded = 0;
+                int lastPct = -1;
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(apkFile)) {{
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {{
+                        out.write(buf, 0, n);
+                        downloaded += n;
+                        if (total > 0) {{
+                            int pct = (int) Math.min(100, (downloaded * 100L) / total);
+                            if (pct != lastPct) {{
+                                lastPct = pct;
+                                JSObject evt = new JSObject();
+                                evt.put("percent", pct);
+                                evt.put("downloaded", downloaded);
+                                evt.put("total", total);
+                                notifyListeners("downloadProgress", evt);
+                            }}
+                        }}
+                    }}
+                    out.flush();
+                }}
+
+                Uri apkUri = FileProvider.getUriForFile(
+                    getContext(),
+                    getContext().getPackageName() + ".fileprovider",
+                    apkFile
+                );
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContext().startActivity(installIntent);
+
+                JSObject ret = new JSObject();
+                ret.put("started", true);
+                ret.put("needsPermission", false);
+                call.resolve(ret);
+            }} catch (Exception e) {{
+                call.reject(e.getMessage() != null ? e.getMessage() : "Update failed", e);
+            }} finally {{
+                if (conn != null) conn.disconnect();
+            }}
+        }}).start();
+    }}
+}}
+"""
+    (java_path.parent / "AppUpdaterPlugin.java").write_text(plugin_code, encoding="utf-8")
+
+    main_code = f"""package {pkg};
 
 import android.graphics.Color;
 import android.os.Bundle;
@@ -246,6 +479,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {{
     @Override
     protected void onCreate(Bundle savedInstanceState) {{
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
 
         Window window = getWindow();
@@ -271,15 +505,20 @@ public class MainActivity extends BridgeActivity {{
     }}
 }}
 """
-    java_path.write_text(java_code, encoding="utf-8")
-    print(f"Patched {java_path} for strict status/nav bar separation on Android 10-16.")
+    java_path.write_text(main_code, encoding="utf-8")
+    print("Installed AppUpdaterPlugin.java & patched MainActivity.java.")
 
 
 if __name__ == "__main__":
     if not RES_DIR.exists():
         raise SystemExit(f"Android res directory not found: {RES_DIR}")
-    generate_icons()
-    generate_splashes()
+    if not ICON_SRC.exists():
+        raise SystemExit(f"Missing high-res icon source: {ICON_SRC}")
+    clean = extract_clean_logo(Image.open(ICON_SRC))
+    generate_icons(clean)
+    generate_splashes(clean)
     patch_styles()
-    patch_main_activity()
-    print("Done configuring Android native branding & system bar insets.")
+    patch_manifest_and_file_paths()
+    patch_build_gradle()
+    write_updater_plugin_and_main_activity()
+    print("Done configuring RM Automation Android native build.")

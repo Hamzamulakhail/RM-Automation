@@ -1911,6 +1911,105 @@
     border-radius: 0 !important;
   }
 
+  /* ----------------------------------------------------------------------
+     13. Silky-Smooth 60fps Native App Animations (Tabs, Cards, Buttons)
+     ---------------------------------------------------------------------- */
+  @keyframes mobViewRise {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0) scale(0.992);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes mobCardGlide {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 10px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes mobDockPop {
+    0% { transform: scale(0.88); }
+    65% { transform: scale(1.04); }
+    100% { transform: scale(1); }
+  }
+
+  @keyframes mobFadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  body.is-tab-entering .view-enter {
+    animation: mobViewRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  }
+
+  body.is-tab-entering .mob-page-list > *,
+  body.is-tab-entering .flat-list > *,
+  body.is-tab-entering .tbl-scroll > .tbl-r {
+    animation: mobCardGlide 0.26s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  }
+
+  body.is-tab-entering .mob-page-list > *:nth-child(2),
+  body.is-tab-entering .flat-list > *:nth-child(2),
+  body.is-tab-entering .tbl-scroll > .tbl-r:nth-child(2) { animation-delay: 25ms !important; }
+  body.is-tab-entering .mob-page-list > *:nth-child(3),
+  body.is-tab-entering .flat-list > *:nth-child(3),
+  body.is-tab-entering .tbl-scroll > .tbl-r:nth-child(3) { animation-delay: 50ms !important; }
+  body.is-tab-entering .mob-page-list > *:nth-child(4),
+  body.is-tab-entering .flat-list > *:nth-child(4),
+  body.is-tab-entering .tbl-scroll > .tbl-r:nth-child(4) { animation-delay: 75ms !important; }
+  body.is-tab-entering .mob-page-list > *:nth-child(5),
+  body.is-tab-entering .flat-list > *:nth-child(5),
+  body.is-tab-entering .tbl-scroll > .tbl-r:nth-child(5) { animation-delay: 100ms !important; }
+  body.is-tab-entering .mob-page-list > *:nth-child(n+6),
+  body.is-tab-entering .flat-list > *:nth-child(n+6),
+  body.is-tab-entering .tbl-scroll > .tbl-r:nth-child(n+6) { animation-delay: 120ms !important; }
+
+  .mob-nav button.on {
+    animation: mobDockPop 0.28s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  }
+
+  .btn,
+  .ico-btn,
+  .top .mob-menu-btn,
+  .top .top-lang-btn,
+  .tabs .tab,
+  .seg-group .seg-btn,
+  .more-tile,
+  .more-action-row,
+  .sw {
+    transition:
+      transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      background 0.2s ease,
+      border-color 0.2s ease,
+      box-shadow 0.2s ease,
+      color 0.18s ease !important;
+  }
+
+  .btn:active,
+  .ico-btn:active,
+  .top .mob-menu-btn:active,
+  .top .top-lang-btn:active,
+  .tabs .tab:active,
+  .seg-group .seg-btn:active,
+  .more-tile:active,
+  .more-action-row:active,
+  .sw:active {
+    transform: scale(0.94) !important;
+  }
+
+  .cs-backdrop {
+    animation: mobFadeIn 0.22s ease both !important;
+  }
+
   /* Sleek Offline Pill Banner Below Floating Top Bar */
   .offline-banner {
     margin: 10px 12px 0 !important;
@@ -1944,7 +2043,16 @@
   .mob-stat-row,
   .mob-page-card,
   .mob-nav button,
-  .cs-sheet.more-sheet {
+  .cs-sheet.more-sheet,
+  .cs-backdrop,
+  body.is-tab-entering .view-enter,
+  body.is-tab-entering .mob-page-list > *,
+  body.is-tab-entering .flat-list > *,
+  body.is-tab-entering .tbl-scroll > .tbl-r,
+  .btn,
+  .ico-btn,
+  .tabs .tab,
+  .seg-group .seg-btn {
     transition: none !important;
     animation: none !important;
   }

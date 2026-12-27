@@ -22,7 +22,7 @@
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <style>
-    /* Critical Frame-1 Branded Launch Splash (CSP-safe inline styles) */
+    /* Critical Frame-1 HD Launch Splash (CSP-safe inline styles) */
     .boot-splash {
       position: fixed;
       inset: 0;
@@ -33,16 +33,16 @@
       justify-content: center;
       padding: calc(24px + env(safe-area-inset-top, 0px)) 24px calc(32px + env(safe-area-inset-bottom, 0px));
       background:
-        radial-gradient(420px 300px at 50% 42%, rgba(59, 130, 246, 0.22), transparent 72%),
+        radial-gradient(420px 300px at 50% 42%, rgba(59, 130, 246, 0.24), transparent 72%),
         radial-gradient(300px 260px at 50% 62%, rgba(16, 185, 129, 0.1), transparent 72%),
         #090a0d;
       color: #f4f6fa;
       font-family: 'Plus Jakarta Sans', 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
-      transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
     }
     html[data-resolved-theme="light"] .boot-splash {
       background:
-        radial-gradient(420px 300px at 50% 42%, rgba(59, 130, 246, 0.14), transparent 72%),
+        radial-gradient(420px 300px at 50% 42%, rgba(59, 130, 246, 0.15), transparent 72%),
         #f6f7f9;
       color: #0f172a;
     }
@@ -53,48 +53,50 @@
     }
     .boot-logo-wrap {
       position: relative;
-      width: 108px;
-      height: 108px;
+      width: 118px;
+      height: 118px;
       display: grid;
       place-items: center;
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .boot-logo-ring {
       position: absolute;
       inset: 0;
       border-radius: 99px;
-      border: 1.5px solid rgba(59, 130, 246, 0.38);
-      box-shadow: 0 0 38px rgba(59, 130, 246, 0.32), inset 0 0 18px rgba(59, 130, 246, 0.16);
+      border: 1.5px solid rgba(96, 165, 250, 0.45);
+      box-shadow: 0 0 42px rgba(59, 130, 246, 0.36), inset 0 0 20px rgba(59, 130, 246, 0.16);
       animation: bootPulse 1.8s ease-in-out infinite;
     }
     .boot-logo-wrap img {
       position: relative;
-      width: 88px;
-      height: 88px;
+      width: 98px;
+      height: 98px;
       border-radius: 99px;
       object-fit: cover;
       border: 1px solid rgba(255, 255, 255, 0.18);
-      box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
-      animation: bootFloat 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+      box-shadow: 0 16px 38px rgba(0, 0, 0, 0.48);
+      image-rendering: -webkit-optimize-contrast;
     }
     .boot-title {
       margin: 0;
-      font-size: 24px;
+      font-size: 23px;
       font-weight: 800;
       letter-spacing: -0.025em;
       direction: ltr;
     }
     .boot-sub {
-      margin: 6px 0 26px;
+      margin: 6px 0 24px;
+      min-height: 18px;
       font-size: 13px;
       font-weight: 500;
-      color: rgba(203, 213, 225, 0.78);
+      color: rgba(203, 213, 225, 0.8);
+      text-align: center;
     }
     html[data-resolved-theme="light"] .boot-sub {
       color: rgba(51, 65, 85, 0.78);
     }
     .boot-bar {
-      width: 148px;
+      width: 144px;
       height: 4px;
       border-radius: 99px;
       overflow: hidden;
@@ -109,22 +111,18 @@
       height: 100%;
       border-radius: 99px;
       background: linear-gradient(90deg, #3b82f6, #60a5fa, #10b981);
-      animation: bootSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      animation: bootSlide 1.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
     @keyframes bootPulse {
-      0%, 100% { transform: scale(1); opacity: 0.75; }
-      50% { transform: scale(1.08); opacity: 1; }
-    }
-    @keyframes bootFloat {
-      from { opacity: 0; transform: scale(0.86); }
-      to { opacity: 1; transform: scale(1); }
+      0%, 100% { transform: scale(1); opacity: 0.78; }
+      50% { transform: scale(1.07); opacity: 1; }
     }
     @keyframes bootSlide {
       0% { transform: translateX(-110%); }
       100% { transform: translateX(260%); }
     }
     @media (prefers-reduced-motion: reduce) {
-      .boot-logo-ring, .boot-logo-wrap img, .boot-bar i { animation: none !important; }
+      .boot-logo-ring, .boot-bar i { animation: none !important; }
     }
   </style>
   <link rel="stylesheet" href="/style.css" />
@@ -135,10 +133,10 @@
   <div id="bootSplash" class="boot-splash" aria-hidden="true">
     <div class="boot-logo-wrap">
       <div class="boot-logo-ring"></div>
-      <img src="/assets/logo.png" alt="RM Automation" />
+      <img src="/pwa-512x512.png" alt="RM Automation" />
     </div>
     <h1 class="boot-title">RM Automation</h1>
-    <p class="boot-sub">د پاڼو د خپلکاره مدیریت عصري مرکز</p>
+    <p class="boot-sub" id="bootSplashSub"></p>
     <div class="boot-bar"><i></i></div>
   </div>
   <div class="auto-bg" aria-hidden="true">
