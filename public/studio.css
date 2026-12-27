@@ -411,18 +411,48 @@ html[dir="rtl"] .sum-c {
   -webkit-backdrop-filter: blur(8px);
 }
 
-/* Buttons */
+/* Unified Pro Button System */
+:root {
+  --btn-h: 40px;
+  --btn-h-sm: 34px;
+  --btn-px: 16px;
+  --btn-px-sm: 12px;
+  --btn-r: 11px;
+  --btn-r-sm: 9px;
+  --ico-sz: 36px;
+  --ico-sz-sm: 32px;
+}
+
 .btn {
-  border-radius: 10px;
-  min-height: 38px;
-  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--btn-h);
+  height: auto;
+  padding: 0 var(--btn-px);
+  border-radius: var(--btn-r);
   font-size: 13.5px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   border: 1px solid var(--ln);
   background: var(--card2);
   color: var(--tx);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.15s ease;
+}
+
+.btn .icon,
+.btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 
 .btn:hover:not(:disabled) {
@@ -434,47 +464,120 @@ html[dir="rtl"] .sum-c {
   transform: scale(0.97);
 }
 
-.btn.sm {
-  min-height: 34px;
-  padding: 0 11px;
+.btn.sm,
+.btn.btn-sm {
+  min-height: var(--btn-h-sm);
+  padding: 0 var(--btn-px-sm);
+  gap: 6px;
   font-size: 12.5px;
   font-weight: 600;
-  border-radius: 9px;
+  border-radius: var(--btn-r-sm);
 }
 
-.btn.acc {
-  background: var(--ac);
-  border-color: color-mix(in srgb, var(--ac) 85%, #fff);
+.btn.sm .icon,
+.btn.sm svg,
+.btn.btn-sm .icon,
+.btn.btn-sm svg {
+  width: 15px;
+  height: 15px;
+}
+
+.btn.acc,
+.btn.pri,
+.btn.btn-primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ac) 92%, #fff) 0%, var(--ac) 100%);
+  border-color: color-mix(in srgb, var(--ac) 80%, #fff);
   color: #ffffff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 2px 10px color-mix(in srgb, var(--ac) 30%, transparent);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 3px 12px color-mix(in srgb, var(--ac) 28%, transparent);
 }
 
-.btn.acc:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ac) 88%, #fff);
-  border-color: color-mix(in srgb, var(--ac) 80%, #fff);
+.btn.acc:hover:not(:disabled),
+.btn.pri:hover:not(:disabled),
+.btn.btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ac) 84%, #fff) 0%, color-mix(in srgb, var(--ac) 94%, #fff) 100%);
+  border-color: color-mix(in srgb, var(--ac) 74%, #fff);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 6px 18px color-mix(in srgb, var(--ac) 34%, transparent);
 }
 
-.btn.danger {
+.btn.danger,
+.btn.btn-danger-outline {
   color: var(--rd);
-  border-color: color-mix(in srgb, var(--rd) 22%, var(--ln));
+  border-color: color-mix(in srgb, var(--rd) 24%, var(--ln));
   background: color-mix(in srgb, var(--rd) 7%, var(--card2));
 }
 
-.btn.danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--rd) 14%, var(--card2));
-  border-color: color-mix(in srgb, var(--rd) 40%, var(--ln));
+.btn.danger:hover:not(:disabled),
+.btn.btn-danger-outline:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--rd) 15%, var(--card2));
+  border-color: color-mix(in srgb, var(--rd) 42%, var(--ln));
+  color: var(--rd);
+}
+
+.btn.btn-danger {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rd) 92%, #fff) 0%, var(--rd) 100%);
+  border-color: color-mix(in srgb, var(--rd) 82%, #fff);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 3px 12px color-mix(in srgb, var(--rd) 28%, transparent);
+}
+
+.btn.btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--rd) 88%, #fff);
+  border-color: color-mix(in srgb, var(--rd) 74%, #fff);
+  color: #ffffff;
+}
+
+.btn.login-submit {
+  min-height: 44px;
+  font-size: 14px;
 }
 
 .ico-btn {
-  width: 36px;
-  height: 36px;
+  width: var(--ico-sz);
+  height: var(--ico-sz);
+  min-width: var(--ico-sz);
+  min-height: var(--ico-sz);
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
   border-radius: 10px;
   border: 1px solid var(--ln);
   background: color-mix(in srgb, var(--card) 85%, transparent);
   color: var(--mu);
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.1s ease;
+  flex-shrink: 0;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.15s ease;
+}
+
+.ico-btn .icon,
+.ico-btn svg {
+  width: 17px;
+  height: 17px;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ico-btn.ico-btn-sm {
+  width: var(--ico-sz-sm);
+  height: var(--ico-sz-sm);
+  min-width: var(--ico-sz-sm);
+  min-height: var(--ico-sz-sm);
+  border-radius: 9px;
+}
+
+.ico-btn.ico-btn-sm .icon,
+.ico-btn.ico-btn-sm svg {
+  width: 15px;
+  height: 15px;
 }
 
 .ico-btn:hover:not(:disabled) {
@@ -485,6 +588,26 @@ html[dir="rtl"] .sum-c {
 
 .ico-btn:active:not(:disabled) {
   transform: scale(0.94);
+}
+
+.btn:focus-visible,
+.ico-btn:focus-visible,
+.nb:focus-visible,
+.seg-btn:focus-visible,
+.mob-nav button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac) 34%, transparent);
+}
+
+/* Smooth Sidebar Toggle Polish */
+.sb-collapse-btn {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+.sb-collapse-btn:hover:not(:disabled) {
+  color: var(--ac2);
+  border-color: color-mix(in srgb, var(--ac) 36%, var(--ln));
+  background: color-mix(in srgb, var(--ac) 12%, var(--card2));
 }
 
 /* Inputs & Search */
@@ -812,18 +935,39 @@ html[data-resolved-theme="light"] .login-card {
   80%, 100% { transform: scale(2.3); opacity: 0; }
 }
 
-/* Staggered Smooth View & Card Entrance */
-.view-enter > * {
-  animation: studioRiseIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+/* Zero-Flash Animations: only play entrance motion when actually switching tabs or opening an overlay */
+body.is-tab-entering .view-enter > * {
+  animation: studioRiseIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+body.is-tab-entering .view-enter > *:nth-child(2) { animation-delay: 35ms; }
+body.is-tab-entering .view-enter > *:nth-child(3) { animation-delay: 70ms; }
+body.is-tab-entering .view-enter > *:nth-child(4) { animation-delay: 105ms; }
+body.is-tab-entering .view-enter > *:nth-child(5) { animation-delay: 140ms; }
+
+body:not(.anim-drawer) .drawer-backdrop,
+body:not(.anim-drawer) .drawer {
+  animation: none !important;
 }
 
-.view-enter > *:nth-child(2) { animation-delay: 45ms; }
-.view-enter > *:nth-child(3) { animation-delay: 90ms; }
-.view-enter > *:nth-child(4) { animation-delay: 135ms; }
-.view-enter > *:nth-child(5) { animation-delay: 175ms; }
+body:not(.anim-modal) .modal-backdrop,
+body:not(.anim-modal) .modal,
+body:not(.anim-modal) .modal-card,
+body:not(.anim-modal) .cs-backdrop,
+body:not(.anim-modal) .cs-sheet {
+  animation: none !important;
+}
+
+body.anim-toast .toast {
+  animation: toastSpringIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes toastSpringIn {
+  from { opacity: 0; transform: translateY(14px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
 
 @keyframes studioRiseIn {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(7px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -1558,6 +1702,16 @@ html[data-resolved-theme="light"] .sum-c:hover {
   }
 }
 
+/* Mobile unified touch targets */
+@media (max-width: 900px) {
+  :root {
+    --btn-h: 42px;
+    --btn-h-sm: 40px;
+    --ico-sz: 40px;
+    --ico-sz-sm: 36px;
+  }
+}
+
 /* --------------------------------------------------------------------------
    9. Smooth Reduced-Motion Respect
    -------------------------------------------------------------------------- */
@@ -1565,7 +1719,11 @@ html[data-resolved-theme="light"] .sum-c:hover {
   .sw::after,
   .mob-nav button,
   .btn,
+  .ico-btn,
   .panel,
+  .app,
+  .ambient-wash,
+  .ambient-wash-secondary,
   .view-enter > *,
   .top-live:not(.is-paused) i::after,
   .flow-panel::before,

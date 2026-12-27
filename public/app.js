@@ -1120,6 +1120,11 @@ function renderPagesTab() {
 }
 
 let lastRenderedContextKey = '';
+let lastAnimatedTab = '';
+let lastInitialLoading = true;
+let lastDrawerOpen = false;
+let lastModalOpen = false;
+let lastToastText = '';
 
 function render() {
   stopFlowAnimation();
@@ -1160,10 +1165,29 @@ function render() {
     state.tab = 'dashboard';
   }
 
-  document.body.classList.toggle(
-    'is-modal-open',
-    Boolean(state.repostWizard.open || state.moreSheetOpen || state.drawer || state.modal || state.confirm || state.palette.open)
+  const isDrawerOpen = Boolean(state.drawer);
+  const isAnyModalOpen = Boolean(
+    state.repostWizard.open || state.moreSheetOpen || state.modal || state.confirm || state.palette.open
   );
+  const isTabEnter =
+    state.authenticated &&
+    !state.initialLoading &&
+    (state.tab !== lastAnimatedTab || lastInitialLoading);
+  const drawerJustOpened = isDrawerOpen && !lastDrawerOpen;
+  const modalJustOpened = isAnyModalOpen && !lastModalOpen;
+  const toastJustOpened = Boolean(state.toast) && state.toast !== lastToastText;
+
+  document.body.classList.toggle('is-modal-open', Boolean(isDrawerOpen || isAnyModalOpen));
+  document.body.classList.toggle('is-tab-entering', isTabEnter);
+  document.body.classList.toggle('anim-drawer', drawerJustOpened);
+  document.body.classList.toggle('anim-modal', modalJustOpened);
+  document.body.classList.toggle('anim-toast', toastJustOpened);
+
+  lastAnimatedTab = state.authenticated && !state.initialLoading ? state.tab : '';
+  lastInitialLoading = Boolean(state.initialLoading);
+  lastDrawerOpen = isDrawerOpen;
+  lastModalOpen = isAnyModalOpen;
+  lastToastText = state.toast || '';
 
   const navItems = getNavItems(isAdmin);
   const workspaceNav = navItems.filter((n) => n.section === 'workspace');
@@ -1229,7 +1253,7 @@ function render() {
             <b>${esc(t('appName'))}</b>
             <small>${esc(t('brandSubControl'))}</small>
           </div>
-          <button type="button" class="ico-btn sb-collapse-btn" id="sidebarCollapseBtn" aria-label="${esc(state.sidebarCollapsed ? t('expandSidebar') : t('collapseSidebar'))}" title="${esc(state.sidebarCollapsed ? t('expandSidebar') : t('collapseSidebar'))}">
+          <button type="button" class="ico-btn sb-collapse-btn" id="sidebarCollapseBtn" aria-expanded="${state.sidebarCollapsed ? 'false' : 'true'}" aria-label="${esc(state.sidebarCollapsed ? t('expandSidebar') : t('collapseSidebar'))}" title="${esc(state.sidebarCollapsed ? t('expandSidebar') : t('collapseSidebar'))}">
             ${icons.panelToggle()}
           </button>
         </div>
@@ -1347,7 +1371,7 @@ function render() {
   `;
 
   applyDynamicVisualProps();
-  runCountUps();
+  if (isTabEnter) runCountUps();
   bindEvents();
   enhanceCustomSelects();
   startFlowAnimation();

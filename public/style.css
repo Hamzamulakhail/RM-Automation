@@ -507,6 +507,7 @@ b.tone-am,
   min-height: 100vh;
   display: grid;
   grid-template-columns: var(--sw) minmax(0, 1fr);
+  transition: grid-template-columns 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app.is-collapsed {
@@ -750,16 +751,43 @@ html[dir="rtl"] .nb.on {
 .app.is-collapsed .nb em,
 .app.is-collapsed .nb span,
 .app.is-collapsed .nb .ldot,
-.app.is-collapsed .nb-user-copy,
-.app.is-collapsed .sb-collapse-btn {
+.app.is-collapsed .nb-user-copy {
   display: none;
 }
 
-.app.is-collapsed .brand,
-.app.is-collapsed .nb,
-.app.is-collapsed .nb-user {
+.app.is-collapsed .brand {
+  height: auto;
+  flex-direction: column;
+  justify-content: center;
+  padding: 14px 0 12px;
+  gap: 10px;
+}
+
+.app.is-collapsed .sb-collapse-btn {
+  display: grid;
+  place-items: center;
+  margin-inline-start: 0;
+  width: 34px;
+  height: 34px;
+  border-color: color-mix(in srgb, var(--ac) 34%, var(--ln));
+  background: color-mix(in srgb, var(--ac) 12%, var(--card2));
+  color: var(--ac2);
+}
+
+.app.is-collapsed .sb-collapse-btn svg {
+  transform: rotate(180deg);
+}
+
+.app.is-collapsed .nb {
   justify-content: center;
   padding-inline: 0;
+}
+
+.app.is-collapsed .nb-user {
+  flex-direction: column;
+  justify-content: center;
+  padding: 12px 0;
+  gap: 8px;
 }
 
 /* Main Topbar */
@@ -1028,17 +1056,17 @@ html[dir="rtl"] .nb.on {
   padding: 28px 28px 96px;
 }
 
-.view-enter {
-  animation: vin 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+body.is-tab-entering .view-enter {
+  animation: vin 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes vin {
-  from { opacity: 0; transform: translateY(10px) scale(0.992); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 
 @keyframes rowFadeIn {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -1050,15 +1078,15 @@ html[dir="rtl"] .nb.on {
   border-color: color-mix(in srgb, var(--ac) 18%, var(--ln));
 }
 
-.view-enter .flat-row {
-  animation: rowFadeIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+body.is-tab-entering .view-enter .flat-row {
+  animation: rowFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.view-enter .flat-row:nth-child(2) { animation-delay: 0.03s; }
-.view-enter .flat-row:nth-child(3) { animation-delay: 0.06s; }
-.view-enter .flat-row:nth-child(4) { animation-delay: 0.09s; }
-.view-enter .flat-row:nth-child(5) { animation-delay: 0.12s; }
-.view-enter .flat-row:nth-child(6) { animation-delay: 0.15s; }
-.view-enter .flat-row:nth-child(n+7) { animation-delay: 0.18s; }
+body.is-tab-entering .view-enter .flat-row:nth-child(2) { animation-delay: 0.025s; }
+body.is-tab-entering .view-enter .flat-row:nth-child(3) { animation-delay: 0.05s; }
+body.is-tab-entering .view-enter .flat-row:nth-child(4) { animation-delay: 0.075s; }
+body.is-tab-entering .view-enter .flat-row:nth-child(5) { animation-delay: 0.1s; }
+body.is-tab-entering .view-enter .flat-row:nth-child(6) { animation-delay: 0.125s; }
+body.is-tab-entering .view-enter .flat-row:nth-child(n+7) { animation-delay: 0.15s; }
 
 .stat, .sum-c {
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
