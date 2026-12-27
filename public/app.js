@@ -13,6 +13,7 @@ import {
   getCombinedPageTodayMetrics,
   renderAccountsView,
   renderAutomationFlowPanel,
+  renderAvatar,
   renderCommandPalette,
   renderConfirmModal,
   renderDashboardStats,
@@ -1022,6 +1023,156 @@ function getNavItems(isAdmin) {
   ];
 }
 
+function renderMobileHome(pages, globalPause) {
+  let postedToday = 0;
+  let plannedToday = 0;
+  let pendingToday = 0;
+  let failedToday = 0;
+  let activeCount = 0;
+  let pausedCount = 0;
+  let earliestNext = null;
+
+  for (const p of pages || []) {
+    if (p.status === 'active') activeCount++;
+    else if (p.status === 'paused') pausedCount++;
+    const m = getCombinedPageTodayMetrics(p, state.repostSources);
+    postedToday += m.posted;
+    pendingToday += m.pending;
+    failedToday += m.failed;
+    plannedToday += m.total;
+    if (m.nextMs && (!earliestNext || m.nextMs < earliestNext.ms)) {
+      earliestNext = { ms: m.nextMs, local: m.nextLocal };
+    }
+  }
+
+  const pct = plannedToday > 0 ? Math.min(100, Math.round((postedToday / plannedToday) * 100)) : 0;
+  const nextSub = earliestNext
+    ? t('ccNextPostAt', { time: formatTime12h(earliestNext.local) })
+    : t('noNextPlanned');
+
+  const previewPages = [...(pages || [])]
+    .sort((a, b) => {
+      const ma = getCombinedPageTodayMetrics(a, state.repostSources);
+      const mb = getCombinedPageTodayMetrics(b, state.repostSources);
+      const ra = ma.attention ? 0 : a.status === 'active' ? 1 : 2;
+      const rb = mb.attention ? 0 : b.status === 'active' ? 1 : 2;
+      if (ra !== rb) return ra - rb;
+      return (ma.nextMs ?? Number.MAX_SAFE_INTEGER) - (mb.nextMs ?? Number.MAX_SAFE_INTEGER);
+    })
+    .slice(0, 5);
+
+  return `
+    <div class="mob-only mob-home">
+      <section class="mob-hero ${globalPause ? 'is-paused' : ''}" aria-label="${esc(t('mobTodayTitle'))}">
+        <div class="mob-hero-top">
+          <div class="mob-hero-label">
+            <i class="mob-hero-dot"></i>
+            <span>${esc(t('mobTodayTitle'))}</span>
+          </div>
+          <button type="button" class="mob-hero-toggle" id="mobHeroPauseBtn">
+            ${globalPause ? icons.play() : icons.pause()}
+            <span>${esc(globalPause ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
+          </button>
+        </div>
+        <div class="mob-hero-nums">
+          <div class="mob-hero-big ltr tabular">${postedToday}<span>/ ${plannedToday}</span></div>
+          <div class="mob-hero-pct ltr tabular">${pct}%</div>
+        </div>
+        <div class="pbar mob-hero-bar"><i data-bar-w="${pct}"></i></div>
+        <div class="mob-hero-meta">
+          <span>${esc(t('ccActivePausedCount', { active: activeCount, paused: pausedCount }))}</span>
+          <span class="mob-hero-sep" aria-hidden="true">·</span>
+          <span>${esc(nextSub)}</span>
+        </div>
+      </section>
+
+      <section class="mob-kpis" aria-label="Mobile summary">
+        <div class="mob-kpi tone-bl">
+          <div class="mob-kpi-head"><span>${esc(t('kpiPagesShort'))}</span><i class="mob-kpi-dot"></i></div>
+          <strong class="ltr tabular">${(pages || []).length}</strong>
+        </div>
+        <div class="mob-kpi tone-gr">
+          <div class="mob-kpi-head"><span>${esc(t('kpiPostedShort'))}</span><i class="mob-kpi-dot"></i></div>
+          <strong class="ltr tabular">${postedToday}</strong>
+        </div>
+        <div class="mob-kpi tone-ac">
+          <div class="mob-kpi-head"><span>${esc(t('kpiPendingShort'))}</span><i class="mob-kpi-dot"></i></div>
+          <strong class="ltr tabular">${pendingToday}</strong>
+        </div>
+        <div class="mob-kpi tone-rd ${failedToday > 0 ? 'has-err' : ''}">
+          <div class="mob-kpi-head"><span>${esc(t('kpiFailedShort'))}</span><i class="mob-kpi-dot"></i></div>
+          <strong class="ltr tabular">${failedToday}</strong>
+        </div>
+      </section>
+
+      <section aria-label="${esc(t('mobQuickAccess'))}">
+        <div class="mob-sec-head">
+          <h3>${esc(t('mobQuickAccess'))}</h3>
+        </div>
+        <div class="mob-quick mt-xs">
+          <button type="button" class="mob-qtile qt-pages" data-tab="pages">
+            <span class="mob-qtile-ic">${icons.pages()}</span>
+            <span>${esc(t('navPagesShort'))}</span>
+          </button>
+          <button type="button" class="mob-qtile qt-posts" data-tab="posts">
+            <span class="mob-qtile-ic">${icons.posts()}</span>
+            <span>${esc(t('navPostsShort'))}</span>
+          </button>
+          <button type="button" class="mob-qtile qt-drive" data-tab="accounts">
+            <span class="mob-qtile-ic">${icons.drive()}</span>
+            <span>${esc(t('navAccountsShort'))}</span>
+          </button>
+          <button type="button" class="mob-qtile qt-repost" data-tab="repost">
+            <span class="mob-qtile-ic">${icons.repeat()}</span>
+            <span>${esc(t('navRepostShort'))}</span>
+          </button>
+        </div>
+      </section>
+
+      ${
+        previewPages.length > 0
+          ? `<section aria-label="${esc(t('mobPagesPreviewTitle'))}">
+              <div class="mob-sec-head">
+                <h3>${esc(t('mobPagesPreviewTitle'))}</h3>
+                <button type="button" class="mob-sec-link" data-tab="pages">${esc(t('mobViewAllPages'))}</button>
+              </div>
+              <div class="mob-page-list mt-xs">
+                ${previewPages
+                  .map((p) => {
+                    const m = getCombinedPageTodayMetrics(p, state.repostSources);
+                    const tone = m.attention ? 'rd' : p.status === 'paused' ? 'am' : 'gr';
+                    const isPaused = p.status === 'paused';
+                    const pauseBusy = state.busy.has(`pause:${p.id}`);
+                    const nextTxt = m.nextLocal ? formatTime12h(m.nextLocal) : t('noNextPlanned');
+                    return `
+                      <div class="mob-page-card ${m.attention ? 'is-err' : ''}">
+                        <button type="button" class="mob-page-hit" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="${m.attention ? 'history' : 'schedule'}">
+                          ${renderAvatar(p.name, p.picture_url, 'md', tone)}
+                          <div class="mob-page-copy">
+                            <strong dir="auto">${esc(p.name)}</strong>
+                            <span class="mob-page-sub tabular">${m.posted}/${m.total} ${esc(t('kpiPostedShort'))} · <span dir="ltr">${esc(nextTxt)}</span></span>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          class="sw ${isPaused ? '' : 'on'}"
+                          data-action="toggle-pause"
+                          data-id="${p.id}"
+                          data-paused="${isPaused ? '1' : '0'}"
+                          aria-label="${esc(isPaused ? t('resumePage') : t('pausePage'))}"
+                          ${pauseBusy ? 'disabled' : ''}
+                        ></button>
+                      </div>`;
+                  })
+                  .join('')}
+              </div>
+            </section>`
+          : ''
+      }
+    </div>
+  `;
+}
+
 function renderDashboard() {
   const { globalPause, ownerGlobalPause, pages } = state.dashboard;
   const attentionPages = pages.filter((p) => getCombinedPageTodayMetrics(p, state.repostSources).attention);
@@ -1060,8 +1211,12 @@ function renderDashboard() {
           : ''
       }
 
-      ${renderDashboardStats(pages, state.repostSources, state.lang)}
-      ${renderAutomationFlowPanel(pages, state.repostSources, globalPause, state.lang)}
+      ${renderMobileHome(pages, globalPause)}
+
+      <div class="dash-desk-only stack">
+        ${renderDashboardStats(pages, state.repostSources, state.lang)}
+        ${renderAutomationFlowPanel(pages, state.repostSources, globalPause, state.lang)}
+      </div>
 
       ${
         pages.length === 0
@@ -1739,6 +1894,7 @@ function bindEvents() {
   document.getElementById('pagesGoServersBtn')?.addEventListener('click', () => switchTab('servers'));
   document.getElementById('pagesGoAccountsBtn')?.addEventListener('click', () => switchTab('accounts'));
   document.getElementById('globalPauseBtn')?.addEventListener('click', triggerGlobalPauseConfirm);
+  document.getElementById('mobHeroPauseBtn')?.addEventListener('click', triggerGlobalPauseConfirm);
   document.getElementById('moreGlobalPauseBtn')?.addEventListener('click', () => {
     state.moreSheetOpen = false;
     triggerGlobalPauseConfirm();

@@ -1,9 +1,10 @@
-const CACHE_NAME = 'rm-automation-shell-v3';
+const CACHE_NAME = 'rm-automation-shell-v4';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
   '/style.css',
   '/studio.css',
+  '/mobile.css',
   '/app.js',
   '/js/api.js',
   '/js/components.js',

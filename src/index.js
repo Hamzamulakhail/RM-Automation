@@ -3532,6 +3532,7 @@ export default {
           path === '/manifest.webmanifest' ||
           path === '/style.css' ||
           path === '/studio.css' ||
+          path === '/mobile.css' ||
           path === '/app.js' ||
           path.startsWith('/js/');
         return withSecurityHeaders(assetRes, { noStore });

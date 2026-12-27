@@ -677,6 +677,10 @@ export const I18N = {
     upToDateToast: 'ستاسو اپ تر ټولو نوې نسخه لري.',
     updateFoundToast: 'نوی اپډیټ وموندل شو! د تازه کولو بټن کېکاږئ.',
     moreMenuTitle: 'نورې برخې او عملیات',
+    mobQuickAccess: 'چټک لاسرسی',
+    mobTodayTitle: 'د نن ورځې پرمختګ',
+    mobPagesPreviewTitle: 'ستاسو پاڼې',
+    mobViewAllPages: 'ټولې کتل',
   },
   en: {
     appName: 'RM Automation',
@@ -1335,6 +1339,10 @@ export const I18N = {
     upToDateToast: 'You are on the latest version.',
     updateFoundToast: 'Update found! Tap Update Now to apply.',
     moreMenuTitle: 'More & Quick Actions',
+    mobQuickAccess: 'Quick Access',
+    mobTodayTitle: "Today's Progress",
+    mobPagesPreviewTitle: 'Your Pages',
+    mobViewAllPages: 'View All',
   },
 };
 
