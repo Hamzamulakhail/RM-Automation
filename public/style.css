@@ -960,6 +960,44 @@ html[dir="rtl"] .nb.on {
   flex-direction: column;
   gap: 8px;
 }
+.update-status-box {
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ln);
+  background: var(--card2);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--tx);
+}
+.update-status-box.is-ready {
+  border-color: color-mix(in srgb, var(--ac) 42%, var(--ln));
+  background: color-mix(in srgb, var(--ac) 10%, var(--card));
+}
+.update-status-box.is-downloading {
+  border-color: color-mix(in srgb, var(--bl) 38%, var(--ln));
+  background: color-mix(in srgb, var(--bl) 8%, var(--card));
+}
+.update-status-box.is-ok {
+  border-color: color-mix(in srgb, var(--gr) 34%, var(--ln));
+  background: color-mix(in srgb, var(--gr) 8%, var(--card));
+}
+.update-status-msg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.update-status-msg svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.update-status-box.is-ready .update-status-msg svg { color: var(--ac); }
+.update-status-box.is-downloading .update-status-msg svg { color: var(--bl); }
+.update-status-box.is-ok .update-status-msg svg { color: var(--gr); }
 
 /* ==========================================================================
    Buttons

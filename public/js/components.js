@@ -2747,15 +2747,48 @@ export function renderSettingsView(state, lang) {
             <div class="inf-row"><span>${esc(t('ccConnectedPages'))}</span><b class="ltr tabular">${pagesCount}</b></div>
             <div class="inf-row"><span>${esc(t('ccDriveStatus'))}</span><b class="tone-${driveOk ? 'gr' : 'am'}">${esc(driveOk ? t('ccEnabled') : t('googleNotConnected'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccCloudEngine'))}</span><b class="tone-${engineOk ? 'gr' : 'am'}">${esc(engineOk ? t('repostEngineOnline') : t('repostEngineNotSet'))}</b></div>
-            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.4.0')}</b></div>
+            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.4.1')}</b></div>
+            ${
+              state.desktopVersion
+                ? `<div class="inf-row"><span>${esc(t('desktopVersionLabel'))}</span><b class="ltr tabular">v${esc(state.desktopVersion)}</b></div>`
+                : ''
+            }
           </div>
           <div class="mt-sm stack-xs">
             ${
               state.isAppShell
-                ? `<button type="button" class="btn ${state.updateAvailable ? 'acc' : ''} w-full" id="checkUpdateBtn" ${state.checkingUpdate ? 'disabled' : ''}>
-                     ${state.checkingUpdate ? icons.spinner() : icons.refresh()}
-                     <span>${esc(state.updateAvailable ? t('updateNowBtn') : t('checkUpdateBtn'))}</span>
-                   </button>`
+                ? state.updateAvailable
+                  ? `<div class="update-status-box is-ready" role="status" aria-live="polite">
+                       <div class="update-status-msg">
+                         ${icons.sparkles()}
+                         <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateReadyShort'))}</span>
+                       </div>
+                       <button type="button" class="btn acc w-full" id="settingsApplyUpdateBtn" ${state.updateApplying ? 'disabled' : ''}>
+                         ${state.updateApplying ? icons.spinner() : icons.refresh()}
+                         <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateNowBtn'))}</span>
+                       </button>
+                     </div>`
+                  : state.desktopUpdateDownloading
+                    ? `<div class="update-status-box is-downloading" role="status" aria-live="polite">
+                         <div class="update-status-msg">
+                           ${icons.spinner()}
+                           <span>${esc(t('updateDownloadingMsg', { pct: state.desktopUpdatePercent || 0 }))}</span>
+                         </div>
+                       </div>`
+                    : `${
+                        state.updateCheckStatus === 'up-to-date'
+                          ? `<div class="update-status-box is-ok" role="status" aria-live="polite">
+                               <div class="update-status-msg">
+                                 ${icons.check()}
+                                 <span>${esc(t('upToDateToast'))}</span>
+                               </div>
+                             </div>`
+                          : ''
+                      }
+                       <button type="button" class="btn w-full" id="checkUpdateBtn" ${state.checkingUpdate ? 'disabled' : ''}>
+                         ${state.checkingUpdate ? icons.spinner() : icons.refresh()}
+                         <span>${esc(t('checkUpdateBtn'))}</span>
+                       </button>`
                 : ''
             }
             ${

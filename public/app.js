@@ -88,23 +88,18 @@ const state = {
     window.matchMedia?.('(display-mode: standalone)').matches ||
     window.navigator?.standalone === true
   ),
-  isAppShell: Boolean(
-    window.RMDesktop?.isDesktop ||
-    window.Capacitor?.isNativePlatform?.() ||
-    window.Capacitor?.platform === 'android' ||
-    window.Capacitor?.platform === 'ios' ||
-    window.matchMedia?.('(display-mode: standalone)').matches ||
-    window.navigator?.standalone === true
-  ),
   deferredInstallPrompt: null,
   appVersion: '',
   appBuild: '',
   desktopVersion: '',
   desktopUpdateReady: false,
+  desktopUpdateDownloading: false,
+  desktopUpdatePercent: 0,
   desktopUpdateVersion: '',
   updateAvailable: false,
   updateApplying: false,
   checkingUpdate: false,
+  updateCheckStatus: '',
   isIosSafari:
     typeof navigator !== 'undefined' &&
     /iphone|ipad|ipod/i.test(navigator.userAgent || '') &&
@@ -1484,16 +1479,26 @@ function render() {
         </header>
 
         ${
-          state.isAppShell && state.updateAvailable
+          state.isAppShell && (state.updateAvailable || state.desktopUpdateDownloading)
             ? `<div class="update-banner" role="status" aria-live="polite">
                  <div class="update-banner-main">
-                   ${icons.sparkles()}
-                   <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateAvailableMsg'))}</span>
+                   ${state.desktopUpdateDownloading && !state.updateAvailable ? icons.spinner() : icons.sparkles()}
+                   <span>${esc(
+                     state.updateApplying
+                       ? t('updatingAppMsg')
+                       : state.updateAvailable
+                         ? t('updateAvailableMsg')
+                         : t('updateDownloadingMsg', { pct: state.desktopUpdatePercent || 0 })
+                   )}</span>
                  </div>
-                 <button type="button" id="applyUpdateBtn" class="btn sm acc" ${state.updateApplying ? 'disabled' : ''}>
-                   ${state.updateApplying ? icons.spinner() : icons.refresh()}
-                   <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateNowBtn'))}</span>
-                 </button>
+                 ${
+                   state.updateAvailable
+                     ? `<button type="button" id="applyUpdateBtn" class="btn sm acc" ${state.updateApplying ? 'disabled' : ''}>
+                          ${state.updateApplying ? icons.spinner() : icons.refresh()}
+                          <span>${esc(state.updateApplying ? t('updatingAppMsg') : t('updateNowBtn'))}</span>
+                        </button>`
+                     : ''
+                 }
                </div>`
             : ''
         }
@@ -1721,6 +1726,7 @@ function bindEvents() {
 
   document.getElementById('settingsInstallPwaBtn')?.addEventListener('click', triggerInstallPwa);
   document.getElementById('applyUpdateBtn')?.addEventListener('click', applyAppUpdate);
+  document.getElementById('settingsApplyUpdateBtn')?.addEventListener('click', applyAppUpdate);
   document.getElementById('checkUpdateBtn')?.addEventListener('click', () => {
     if (state.updateAvailable) {
       applyAppUpdate();
@@ -3252,9 +3258,15 @@ async function checkForAppUpdate({ manual = false } = {}) {
 
   if (found) {
     state.updateAvailable = true;
+    state.desktopUpdateDownloading = false;
+    state.updateCheckStatus = 'available';
     if (manual) showToast(t('updateFoundToast'));
     render();
+  } else if (state.desktopUpdateDownloading) {
+    state.updateCheckStatus = 'downloading';
+    render();
   } else if (manual) {
+    state.updateCheckStatus = 'up-to-date';
     showToast(t('upToDateToast'));
     render();
   }
@@ -3317,10 +3329,31 @@ function registerPwaHooks() {
     }
     if (typeof window.RMDesktop.onUpdateEvent === 'function') {
       window.RMDesktop.onUpdateEvent((evt) => {
-        if (evt?.status === 'downloaded') {
+        if (evt?.status === 'available') {
+          state.desktopUpdateDownloading = true;
+          state.desktopUpdatePercent = 0;
+          state.updateCheckStatus = 'downloading';
+          if (evt.version) state.desktopUpdateVersion = evt.version;
+          render();
+        } else if (evt?.status === 'progress') {
+          state.desktopUpdateDownloading = true;
+          state.desktopUpdatePercent = Math.max(0, Math.min(100, Number(evt.percent) || 0));
+          state.updateCheckStatus = 'downloading';
+          render();
+        } else if (evt?.status === 'downloaded') {
+          state.desktopUpdateDownloading = false;
+          state.desktopUpdatePercent = 100;
           state.desktopUpdateReady = true;
           state.desktopUpdateVersion = evt.version || '';
           state.updateAvailable = true;
+          state.updateCheckStatus = 'available';
+          render();
+        } else if (evt?.status === 'not-available') {
+          state.desktopUpdateDownloading = false;
+          if (!state.updateAvailable) state.updateCheckStatus = 'up-to-date';
+          render();
+        } else if (evt?.status === 'error') {
+          state.desktopUpdateDownloading = false;
           render();
         }
       });
