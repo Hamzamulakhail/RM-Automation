@@ -1,7 +1,12 @@
 /* ==========================================================================
-   RM Automation — Dedicated Android App UI (Mobile-Only <= 900px)
-   Desktop (> 900px) is 100% untouched. Material-3-inspired native layout,
-   thumb-friendly controls, RTL/LTR logical symmetry, Dark & Daylight ready.
+   RM Automation — Flagship Native Android App UI (Mobile-Only <= 900px)
+   Desktop (> 900px) is 100% untouched.
+   Combines:
+   - Concentric dual-ring hero card with stacked metrics & liquid toggle
+   - Floating frosted-glass pill dock with detached + / x FAB quick menu
+   - Liquid-glass segmented filter tabs across every section
+   - Native Android card-lists for Pages, Posts, Folders, Repost, Logs & Settings
+   - Full Obsidian Dark & Daylight White parity + RTL/LTR symmetry
    ========================================================================== */
 
 .mob-only {
@@ -20,26 +25,40 @@
     display: block;
   }
 
-  /* Hide desktop-style dashboard widgets on phones; Android home takes over */
   .dash-desk-only {
     display: none !important;
   }
 
+  /* Soft atmospheric wash tuned for OLED dark & crisp daylight */
+  body {
+    background: var(--bg);
+  }
+
   /* ----------------------------------------------------------------------
-     1. Native Android Top App Bar
+     1. Compact Glass Top App Bar (<= 56px + safe area)
      ---------------------------------------------------------------------- */
   .top {
     position: sticky;
     top: 0;
     z-index: 45;
-    min-height: 60px;
+    min-height: 54px;
     height: auto;
-    padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px !important;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 14px 8px !important;
     gap: 8px !important;
-    background: color-mix(in srgb, var(--bg) 90%, transparent) !important;
-    border-bottom: 1px solid color-mix(in srgb, var(--ln) 85%, transparent) !important;
-    backdrop-filter: blur(22px) saturate(160%);
-    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    background: color-mix(in srgb, var(--bg) 82%, transparent) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--ln) 65%, transparent) !important;
+    backdrop-filter: blur(24px) saturate(170%);
+    -webkit-backdrop-filter: blur(24px) saturate(170%);
+  }
+
+  html[data-resolved-theme="light"] .top {
+    background: rgba(248, 250, 252, 0.86) !important;
+    border-bottom-color: rgba(15, 23, 42, 0.08) !important;
+  }
+
+  /* Hide duplicate top-bar menu icon since the floating + FAB handles it under thumb */
+  #mobTopMenuBtn {
+    display: none !important;
   }
 
   .top-mob-brand {
@@ -50,13 +69,13 @@
   }
 
   .top-mob-logo {
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     border-radius: 12px;
     overflow: hidden;
     flex-shrink: 0;
-    border: 1px solid color-mix(in srgb, var(--ac) 26%, var(--ln));
-    box-shadow: 0 3px 10px color-mix(in srgb, var(--ac) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ac) 30%, var(--ln));
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--ac) 20%, transparent);
     background: var(--card2);
   }
 
@@ -71,12 +90,13 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    line-height: 1.22;
+    line-height: 1.18;
   }
 
   .top-mob-copy b {
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 800;
+    letter-spacing: -0.015em;
     color: var(--tx);
     white-space: nowrap;
     overflow: hidden;
@@ -87,7 +107,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11.5px;
+    font-size: 11px;
     font-weight: 600;
     color: var(--gr);
   }
@@ -97,7 +117,7 @@
     height: 6px;
     border-radius: 99px;
     background: var(--gr);
-    box-shadow: 0 0 8px color-mix(in srgb, var(--gr) 70%, transparent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--gr) 75%, transparent);
   }
 
   .top-mob-status.is-paused {
@@ -109,71 +129,126 @@
     box-shadow: none;
   }
 
-  .top .ico-btn,
-  .top .mob-menu-btn {
-    width: 40px !important;
-    height: 40px !important;
-    min-width: 40px !important;
-    min-height: 40px !important;
-    border-radius: 13px !important;
-    background: var(--card) !important;
-    border: 1px solid var(--ln) !important;
+  .top .ico-btn {
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+    border-radius: 99px !important;
+    background: color-mix(in srgb, var(--card) 88%, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--ln) 90%, transparent) !important;
     color: var(--tx) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
 
   .top .top-lang-btn {
-    min-height: 40px !important;
-    height: 40px !important;
-    padding: 0 11px !important;
-    border-radius: 13px !important;
-    font-size: 12.5px !important;
-    background: var(--card) !important;
-    border: 1px solid var(--ln) !important;
+    min-height: 38px !important;
+    height: 38px !important;
+    padding: 0 12px !important;
+    border-radius: 99px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    background: color-mix(in srgb, var(--card) 88%, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--ln) 90%, transparent) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  html[data-resolved-theme="light"] .top .ico-btn,
+  html[data-resolved-theme="light"] .top .top-lang-btn {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.09) !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
   }
 
   /* ----------------------------------------------------------------------
-     2. Viewport Content Container
+     2. Main Content Container & Typography Rhythm
      ---------------------------------------------------------------------- */
   .content {
-    padding: 14px 14px calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 14px 14px calc(108px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   .stack {
     gap: 14px !important;
   }
 
+  .vh {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    padding: 2px 2px 0 !important;
+  }
+
+  .vh h1 {
+    font-size: 22px !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.025em !important;
+    line-height: 1.2 !important;
+  }
+
+  .vh p {
+    font-size: 12.5px !important;
+    color: var(--mu) !important;
+    line-height: 1.45 !important;
+  }
+
+  .vh-r {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    width: 100%;
+    gap: 8px !important;
+  }
+
+  .vh-r .btn {
+    flex: 1 1 auto;
+    min-height: 44px !important;
+    border-radius: 15px !important;
+    justify-content: center !important;
+    font-size: 13.5px !important;
+    font-weight: 700 !important;
+  }
+
   /* ----------------------------------------------------------------------
-     3. Dedicated Android App Home (Dashboard)
+     3. Flagship Home Bento: Dual Concentric Rings + Liquid Glass Toggle
      ---------------------------------------------------------------------- */
   .mob-home {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
   }
 
-  /* Hero Progress Card */
   .mob-hero {
     position: relative;
     overflow: hidden;
-    padding: 18px 18px 16px;
-    border-radius: 22px;
-    border: 1px solid color-mix(in srgb, var(--ac) 30%, var(--ln));
+    padding: 18px 16px 15px;
+    border-radius: 26px;
+    border: 1px solid color-mix(in srgb, var(--ac) 28%, var(--ln));
     background:
-      radial-gradient(280px 180px at 100% 0%, color-mix(in srgb, var(--ac) 26%, transparent), transparent 72%),
-      radial-gradient(220px 160px at 0% 100%, color-mix(in srgb, var(--gr) 12%, transparent), transparent 70%),
-      linear-gradient(155deg, color-mix(in srgb, var(--card2) 94%, var(--ac)) 0%, var(--card) 100%);
+      radial-gradient(280px 180px at 100% 0%, color-mix(in srgb, var(--ac) 24%, transparent), transparent 72%),
+      radial-gradient(220px 180px at 0% 100%, color-mix(in srgb, var(--gr) 16%, transparent), transparent 72%),
+      linear-gradient(160deg, color-mix(in srgb, var(--card2) 96%, var(--ac)) 0%, var(--card) 100%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
-      0 14px 32px rgba(0, 0, 0, 0.28);
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      0 18px 38px rgba(0, 0, 0, 0.32);
+  }
+
+  .mob-hero.is-paused {
+    border-color: color-mix(in srgb, var(--am) 34%, var(--ln));
+    background:
+      radial-gradient(260px 180px at 100% 0%, color-mix(in srgb, var(--am) 18%, transparent), transparent 72%),
+      linear-gradient(160deg, color-mix(in srgb, var(--card2) 96%, var(--am)) 0%, var(--card) 100%);
   }
 
   html[data-resolved-theme="light"] .mob-hero {
+    border-color: color-mix(in srgb, var(--ac) 18%, rgba(15, 23, 42, 0.08));
     background:
-      radial-gradient(260px 170px at 100% 0%, color-mix(in srgb, var(--ac) 16%, transparent), transparent 72%),
-      linear-gradient(155deg, #ffffff 0%, color-mix(in srgb, var(--ac) 5%, #f4f6fb) 100%);
+      radial-gradient(280px 190px at 100% 0%, color-mix(in srgb, var(--ac) 15%, transparent), transparent 72%),
+      radial-gradient(220px 170px at 0% 100%, color-mix(in srgb, var(--gr) 10%, transparent), transparent 72%),
+      linear-gradient(160deg, #ffffff 0%, #f4f7fb 100%);
     box-shadow:
-      0 10px 26px rgba(15, 23, 42, 0.08),
-      0 0 0 1px color-mix(in srgb, var(--ac) 14%, transparent);
+      0 14px 32px rgba(15, 23, 42, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
   }
 
   .mob-hero-top {
@@ -185,193 +260,299 @@
   }
 
   .mob-hero-label {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--tx);
+    letter-spacing: -0.01em;
+  }
+
+  /* Liquid Glass Day/Live Pill Toggle (Video 5 inspired) */
+  .mob-glass-toggle {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--mu);
-  }
-
-  .mob-hero-dot {
-    width: 8px;
-    height: 8px;
+    min-height: 36px;
+    padding: 3px 12px 3px 4px;
     border-radius: 99px;
-    background: var(--gr);
-    box-shadow: 0 0 10px color-mix(in srgb, var(--gr) 70%, transparent);
-  }
-
-  .mob-hero.is-paused .mob-hero-dot {
-    background: var(--am);
-    box-shadow: none;
-  }
-
-  .mob-hero-toggle {
-    min-height: 34px;
-    padding: 0 12px;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    border-radius: 12px;
-    border: 1px solid color-mix(in srgb, var(--gr) 30%, var(--ln));
-    background: color-mix(in srgb, var(--gr) 12%, var(--card));
+    border: 1px solid color-mix(in srgb, var(--gr) 42%, rgba(255, 255, 255, 0.14));
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--gr) 26%, var(--card)),
+      color-mix(in srgb, var(--gr) 12%, var(--card))
+    );
     color: var(--gr);
     font-size: 12px;
     font-weight: 700;
-    transition: transform 0.14s ease, background 0.15s ease;
+    box-shadow:
+      0 0 18px color-mix(in srgb, var(--gr) 22%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s ease, background 0.2s ease;
   }
 
-  .mob-hero-toggle:active {
+  [dir="rtl"] .mob-glass-toggle {
+    padding: 3px 4px 3px 12px;
+  }
+
+  .mob-glass-toggle:active {
     transform: scale(0.94);
   }
 
-  .mob-hero.is-paused .mob-hero-toggle {
-    border-color: color-mix(in srgb, var(--am) 34%, var(--ln));
-    background: color-mix(in srgb, var(--am) 14%, var(--card));
-    color: var(--am);
-  }
-
-  .mob-hero-toggle svg {
-    width: 14px;
-    height: 14px;
-  }
-
-  .mob-hero-nums {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 10px;
-  }
-
-  .mob-hero-big {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    font-size: 32px;
-    font-weight: 800;
-    line-height: 1;
-    color: var(--tx);
-    letter-spacing: -0.02em;
-  }
-
-  .mob-hero-big span {
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--dm);
-  }
-
-  .mob-hero-pct {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--ac2);
-  }
-
-  .mob-hero-bar {
-    height: 8px;
+  .mob-glass-knob {
+    width: 28px;
+    height: 28px;
     border-radius: 99px;
-    background: color-mix(in srgb, var(--tx) 10%, transparent);
-    overflow: hidden;
-    margin-bottom: 12px;
-  }
-
-  .mob-hero-bar i {
-    display: block;
-    height: 100%;
-    border-radius: 99px;
-    background: linear-gradient(90deg, var(--ac), var(--gr));
-    transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .mob-hero-meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    font-size: 12.5px;
-    color: var(--mu);
-    line-height: 1.4;
-  }
-
-  .mob-hero-sep {
-    opacity: 0.45;
-  }
-
-  /* 2x2 Android KPI Cards */
-  .mob-kpis {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+    place-items: center;
+    background: rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow:
+      inset 0 1px 2px rgba(255, 255, 255, 0.45),
+      0 2px 8px rgba(0, 0, 0, 0.22);
   }
 
-  .mob-kpi {
-    position: relative;
-    padding: 14px 14px 13px;
-    border-radius: 18px;
-    border: 1px solid var(--ln);
-    background: var(--card);
+  .mob-glass-knob svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .mob-glass-toggle.is-paused {
+    border-color: color-mix(in srgb, var(--am) 46%, rgba(255, 255, 255, 0.14));
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--am) 26%, var(--card)),
+      color-mix(in srgb, var(--am) 12%, var(--card))
+    );
+    color: var(--am);
+    box-shadow:
+      0 0 18px color-mix(in srgb, var(--am) 20%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  }
+
+  html[data-resolved-theme="light"] .mob-glass-toggle {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(16, 185, 129, 0.08));
+    border-color: rgba(16, 185, 129, 0.32);
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.14);
+  }
+
+  html[data-resolved-theme="light"] .mob-glass-toggle.is-paused {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(245, 158, 11, 0.08));
+    border-color: rgba(245, 158, 11, 0.36);
+    box-shadow: 0 4px 12px rgba(245, 158, 11, 0.14);
+  }
+
+  /* Split: Dual Ring Card + 3 Stacked Metrics (Image 5) */
+  .mob-hero-grid {
+    display: grid;
+    grid-template-columns: minmax(134px, 0.98fr) minmax(0, 1.02fr);
+    gap: 12px;
+    align-items: stretch;
+  }
+
+  .mob-ring-card {
     display: flex;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
     gap: 6px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    padding: 12px 8px 10px;
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--bg) 52%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tx) 8%, transparent);
+  }
+
+  html[data-resolved-theme="light"] .mob-ring-card {
+    background: rgba(255, 255, 255, 0.85);
+    border-color: rgba(15, 23, 42, 0.07);
+  }
+
+  .mob-ring-wrap {
+    position: relative;
+    width: 118px;
+    height: 118px;
+  }
+
+  .mob-ring-svg {
+    width: 118px;
+    height: 118px;
+    transform: rotate(-90deg);
+    display: block;
+  }
+
+  .mob-ring-track {
+    fill: none;
+    stroke: color-mix(in srgb, var(--tx) 10%, transparent);
+    stroke-width: 9;
+  }
+
+  .mob-ring-track.is-inner {
+    stroke-width: 7.5;
+  }
+
+  .mob-ring-val {
+    fill: none;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .mob-ring-val.is-outer {
+    stroke: url(#mobRingOuterGrad);
+    stroke-width: 9;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ac) 36%, transparent));
+  }
+
+  .mob-ring-val.is-inner {
+    stroke: url(#mobRingInnerGrad);
+    stroke-width: 7.5;
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--gr) 32%, transparent));
+  }
+
+  .mob-ring-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.05;
+  }
+
+  .mob-ring-center strong {
+    font-size: 22px;
+    font-weight: 800;
+    color: var(--tx);
+    letter-spacing: -0.03em;
+  }
+
+  .mob-ring-center span {
+    margin-top: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mu);
+  }
+
+  .mob-ring-foot {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mu);
+    text-align: center;
+    line-height: 1.25;
+  }
+
+  .mob-hero-stats {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mob-stat-row {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 17px;
+    border: 1px solid color-mix(in srgb, var(--tx) 8%, transparent);
+    background: color-mix(in srgb, var(--bg) 52%, transparent);
+    color: var(--tx);
+    text-align: start;
     transition: transform 0.14s ease, border-color 0.16s ease;
   }
 
-  .mob-kpi:active {
-    transform: scale(0.97);
+  .mob-stat-row:active {
+    transform: scale(0.96);
   }
 
-  .mob-kpi-head {
+  html[data-resolved-theme="light"] .mob-stat-row {
+    background: rgba(255, 255, 255, 0.9);
+    border-color: rgba(15, 23, 42, 0.07);
+  }
+
+  .mob-stat-ic {
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: var(--st-c, var(--ac));
+    background: color-mix(in srgb, var(--st-c, var(--ac)) 16%, transparent);
+  }
+
+  .mob-stat-ic svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .mob-stat-row.tone-gr { --st-c: var(--gr); }
+  .mob-stat-row.tone-ac { --st-c: var(--ac); }
+  .mob-stat-row.tone-rd { --st-c: var(--rd); }
+
+  .mob-stat-row.has-err {
+    border-color: color-mix(in srgb, var(--rd) 42%, transparent);
+    background: color-mix(in srgb, var(--rd) 10%, var(--card));
+  }
+
+  .mob-stat-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.15;
+  }
+
+  .mob-stat-copy small {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mu);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mob-stat-copy strong {
+    font-size: 19px;
+    font-weight: 800;
+    color: var(--tx);
+    margin-top: 2px;
+  }
+
+  .mob-stat-row.has-err .mob-stat-copy strong {
+    color: var(--rd);
+  }
+
+  .mob-hero-meta {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid color-mix(in srgb, var(--tx) 8%, transparent);
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    flex-wrap: wrap;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--mu);
   }
 
-  .mob-kpi-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 99px;
-    flex-shrink: 0;
+  .mob-hero-sep {
+    opacity: 0.4;
   }
 
-  .mob-kpi.tone-bl .mob-kpi-dot { background: var(--bl); }
-  .mob-kpi.tone-gr .mob-kpi-dot { background: var(--gr); }
-  .mob-kpi.tone-ac .mob-kpi-dot { background: var(--ac); }
-  .mob-kpi.tone-rd .mob-kpi-dot { background: var(--rd); }
-
-  .mob-kpi strong {
-    font-size: 26px;
-    font-weight: 800;
-    line-height: 1.05;
-    color: var(--tx);
-  }
-
-  .mob-kpi.tone-rd.has-err {
-    border-color: color-mix(in srgb, var(--rd) 36%, var(--ln));
-    background: color-mix(in srgb, var(--rd) 6%, var(--card));
-  }
-
-  .mob-kpi.tone-rd.has-err strong {
-    color: var(--rd);
-  }
-
-  /* Quick Access 4-Tile Grid */
+  /* Quick Access 4-Tile Bento Grid (Image 4) */
   .mob-sec-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 0 2px;
+    padding: 0 4px 8px;
   }
 
   .mob-sec-head h3 {
     margin: 0;
-    font-size: 14px;
-    font-weight: 700;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -0.015em;
     color: var(--tx);
   }
 
@@ -381,15 +562,12 @@
     color: var(--ac2);
     font-size: 12.5px;
     font-weight: 700;
-    padding: 4px 6px;
-    border-radius: 8px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    padding: 4px 8px;
+    border-radius: 10px;
   }
 
   .mob-sec-link:active {
-    background: color-mix(in srgb, var(--ac) 12%, transparent);
+    background: color-mix(in srgb, var(--ac) 14%, transparent);
   }
 
   .mob-quick {
@@ -404,36 +582,44 @@
     align-items: center;
     justify-content: center;
     gap: 7px;
-    min-height: 76px;
-    padding: 10px 6px;
-    border-radius: 18px;
-    border: 1px solid var(--ln);
+    min-height: 82px;
+    padding: 10px 4px;
+    border-radius: 20px;
+    border: 1px solid color-mix(in srgb, var(--ln) 90%, transparent);
     background: var(--card);
     color: var(--tx);
     font-size: 11.5px;
-    font-weight: 600;
+    font-weight: 700;
     text-align: center;
-    transition: transform 0.14s cubic-bezier(0.34, 1.4, 0.64, 1), border-color 0.15s ease, background 0.15s ease;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    transition: transform 0.16s cubic-bezier(0.34, 1.4, 0.64, 1), background 0.15s ease;
   }
 
   .mob-qtile:active {
-    transform: scale(0.93);
+    transform: scale(0.92);
     background: var(--card2);
   }
 
+  html[data-resolved-theme="light"] .mob-qtile {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.07);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+  }
+
   .mob-qtile-ic {
-    width: 38px;
-    height: 38px;
-    border-radius: 13px;
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
     display: grid;
     place-items: center;
     color: var(--qt-c, var(--ac));
-    background: color-mix(in srgb, var(--qt-c, var(--ac)) 14%, transparent);
+    background: color-mix(in srgb, var(--qt-c, var(--ac)) 15%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
 
   .mob-qtile-ic svg {
-    width: 19px;
-    height: 19px;
+    width: 20px;
+    height: 20px;
   }
 
   .mob-qtile.qt-pages { --qt-c: var(--ac); }
@@ -441,22 +627,22 @@
   .mob-qtile.qt-drive { --qt-c: var(--gr); }
   .mob-qtile.qt-repost { --qt-c: var(--am); }
 
-  /* Today's Pages Preview List */
+  /* Today's Pages Preview Cards */
   .mob-page-list {
     display: flex;
     flex-direction: column;
-    gap: 9px;
+    gap: 10px;
   }
 
   .mob-page-card {
     display: flex;
     align-items: center;
-    gap: 11px;
+    gap: 12px;
     padding: 12px 13px;
-    border-radius: 18px;
-    border: 1px solid var(--ln);
+    border-radius: 20px;
+    border: 1px solid color-mix(in srgb, var(--ln) 90%, transparent);
     background: var(--card);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     transition: transform 0.14s ease, border-color 0.15s ease;
   }
 
@@ -466,7 +652,14 @@
   }
 
   .mob-page-card.is-err {
-    border-color: color-mix(in srgb, var(--rd) 34%, var(--ln));
+    border-color: color-mix(in srgb, var(--rd) 38%, var(--ln));
+    background: color-mix(in srgb, var(--rd) 6%, var(--card));
+  }
+
+  html[data-resolved-theme="light"] .mob-page-card {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.07);
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
   }
 
   .mob-page-hit {
@@ -508,42 +701,440 @@
   }
 
   /* ----------------------------------------------------------------------
-     4. Consistent Native Cards, Lists & Bottom Sheets Across All Tabs
+     4. Liquid Glass Segmented Controls & Filter Tabs (Video 3)
      ---------------------------------------------------------------------- */
-  .panel {
-    border-radius: 20px !important;
-  }
-
-  .attention-panel {
-    border-color: color-mix(in srgb, var(--rd) 36%, var(--ln)) !important;
-    background: color-mix(in srgb, var(--rd) 6%, var(--card)) !important;
-  }
-
-  .vh {
+  .tb {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
     gap: 10px !important;
-    padding: 2px 2px 0;
   }
 
-  .vh h1 {
-    font-size: 20px !important;
+  .srch {
+    width: 100% !important;
+    min-height: 46px !important;
+    border-radius: 16px !important;
+    padding-inline: 14px !important;
+    background: var(--card) !important;
+    border: 1px solid color-mix(in srgb, var(--ln) 90%, transparent) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  }
+
+  html[data-resolved-theme="light"] .srch {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.08) !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
+  }
+
+  .tabs,
+  .seg-group {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+    width: 100% !important;
+    padding: 4px !important;
+    gap: 4px !important;
+    border-radius: 99px !important;
+    background: color-mix(in srgb, var(--card2) 86%, transparent) !important;
+    border: 1px solid color-mix(in srgb, var(--tx) 8%, transparent) !important;
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.22) !important;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+
+  .tabs::-webkit-scrollbar,
+  .seg-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  html[data-resolved-theme="light"] .tabs,
+  html[data-resolved-theme="light"] .seg-group {
+    background: rgba(15, 23, 42, 0.06) !important;
+    border-color: rgba(15, 23, 42, 0.06) !important;
+    box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.06) !important;
+  }
+
+  .tabs .tab,
+  #pgTabs.tabs .tab,
+  .seg-group .seg-btn {
+    flex: 1 0 auto !important;
+    min-height: 38px !important;
+    padding: 0 14px !important;
+    border-radius: 99px !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    color: var(--mu) !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease !important;
+  }
+
+  .tabs .tab.on,
+  #pgTabs.tabs .tab.on,
+  .seg-group .seg-btn.active {
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--ac) 34%, var(--card2)),
+      color-mix(in srgb, var(--ac) 18%, var(--card))
+    ) !important;
+    border-color: color-mix(in srgb, var(--ac) 42%, rgba(255, 255, 255, 0.2)) !important;
+    color: #ffffff !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      0 6px 16px color-mix(in srgb, var(--ac) 28%, transparent) !important;
+  }
+
+  html[data-resolved-theme="light"] .tabs .tab.on,
+  html[data-resolved-theme="light"] #pgTabs.tabs .tab.on,
+  html[data-resolved-theme="light"] .seg-group .seg-btn.active {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.08) !important;
+    color: var(--ac) !important;
+    box-shadow:
+      0 4px 12px rgba(15, 23, 42, 0.1),
+      inset 0 1px 0 #ffffff !important;
+  }
+
+  .tabs .tab em,
+  #pgTabs.tabs .tab em {
+    opacity: 0.78;
+    font-style: normal;
+    margin-inline-start: 4px;
+  }
+
+  .posts-page-filter,
+  .select,
+  .input,
+  textarea.input {
+    width: 100% !important;
+    min-height: 46px !important;
+    border-radius: 15px !important;
+    font-size: 14px !important;
+  }
+
+  /* ----------------------------------------------------------------------
+     5. Bento Summary Grids & Panels (Pages, Repost, Servers, Licenses)
+     ---------------------------------------------------------------------- */
+  .sum-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .sum-c {
+    padding: 14px 14px 13px !important;
+    border-radius: 20px !important;
+    border: 1px solid color-mix(in srgb, var(--ln) 90%, transparent) !important;
+    background: var(--card) !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  }
+
+  html[data-resolved-theme="light"] .sum-c {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.07) !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
+  }
+
+  .panel {
+    border-radius: 22px !important;
+    border: 1px solid color-mix(in srgb, var(--ln) 90%, transparent) !important;
+    background: var(--card) !important;
+    overflow: hidden;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  }
+
+  html[data-resolved-theme="light"] .panel {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.07) !important;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05) !important;
+  }
+
+  .panel > .ph {
+    padding: 14px 15px !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--ln) 70%, transparent) !important;
+  }
+
+  .panel > .ph h2 {
+    font-size: 16px !important;
     font-weight: 800 !important;
   }
 
-  .vh-r .btn {
-    min-height: 42px !important;
-    border-radius: 13px !important;
+  .attention-panel {
+    border-color: color-mix(in srgb, var(--rd) 42%, var(--ln)) !important;
+    background: color-mix(in srgb, var(--rd) 8%, var(--card)) !important;
   }
 
+  /* ----------------------------------------------------------------------
+     6. Native Card Rows: Pages, Repost, Folders, Servers, Licenses & Logs
+     ---------------------------------------------------------------------- */
+  .flat-list {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    padding: 10px !important;
+    border: 0 !important;
+    background: transparent !important;
+  }
+
+  .flat-row,
+  .flat-row-col,
+  .page-row,
+  .rp-row {
+    border-radius: 19px !important;
+    border: 1px solid color-mix(in srgb, var(--ln) 85%, transparent) !important;
+    background: color-mix(in srgb, var(--card2) 78%, var(--card)) !important;
+    padding: 13px 13px 12px !important;
+    gap: 10px !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  }
+
+  html[data-resolved-theme="light"] .flat-row,
+  html[data-resolved-theme="light"] .flat-row-col,
+  html[data-resolved-theme="light"] .page-row,
+  html[data-resolved-theme="light"] .rp-row {
+    background: #f8fafc !important;
+    border-color: rgba(15, 23, 42, 0.07) !important;
+  }
+
+  .flat-row-header {
+    gap: 10px !important;
+  }
+
+  .flat-row-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding-top: 8px !important;
+    border-top: 1px solid color-mix(in srgb, var(--tx) 7%, transparent) !important;
+  }
+
+  .flat-row-actions .btn {
+    flex: 1 1 auto !important;
+    min-height: 40px !important;
+    border-radius: 13px !important;
+    justify-content: center !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+  }
+
+  .rp-instant-btn,
+  .rp-instant-pill {
+    min-height: 36px !important;
+    border-radius: 99px !important;
+  }
+
+  /* ----------------------------------------------------------------------
+     7. Posts Section: Table -> Native Android Media Cards (No Horiz Scroll!)
+     ---------------------------------------------------------------------- */
+  .tbl-scroll {
+    overflow: visible !important;
+    padding: 10px !important;
+  }
+
+  .tbl-h {
+    display: none !important;
+  }
+
+  .tbl-r {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 10px 8px !important;
+    padding: 13px !important;
+    margin-bottom: 10px !important;
+    border-radius: 20px !important;
+    border: 1px solid color-mix(in srgb, var(--ln) 85%, transparent) !important;
+    background: color-mix(in srgb, var(--card2) 78%, var(--card)) !important;
+    min-height: 0 !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+  }
+
+  .tbl-r:last-child {
+    margin-bottom: 0 !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--ln) 85%, transparent) !important;
+  }
+
+  html[data-resolved-theme="light"] .tbl-r {
+    background: #f8fafc !important;
+    border-color: rgba(15, 23, 42, 0.07) !important;
+  }
+
+  .tbl-r > .f-cell {
+    grid-column: 1 / -1 !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 11px !important;
+    padding-bottom: 9px !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--tx) 7%, transparent) !important;
+  }
+
+  .tbl-r .thumb {
+    width: 44px !important;
+    height: 44px !important;
+    border-radius: 14px !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Hide redundant "Google Drive" column on narrow phones — keeps card super clean */
+  .tbl-r > :nth-child(2) {
+    display: none !important;
+  }
+
+  .tbl-r > :nth-child(3),
+  .tbl-r > :nth-child(4) {
+    min-width: 0 !important;
+  }
+
+  .tbl-r > :nth-child(3) b,
+  .tbl-r > :nth-child(4) b {
+    font-size: 12.5px !important;
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tbl-r > :nth-child(3) span,
+  .tbl-r > :nth-child(4) span {
+    font-size: 11px !important;
+  }
+
+  .tbl-r > :nth-child(5) {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+  }
+
+  /* ----------------------------------------------------------------------
+     8. Folders / Drive Accounts Hero Card
+     ---------------------------------------------------------------------- */
+  .drv-top {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+  }
+
+  .drv-acc {
+    padding: 15px !important;
+    border-radius: 22px !important;
+    border: 1px solid color-mix(in srgb, var(--ln) 90%, transparent) !important;
+    background: var(--card) !important;
+    gap: 12px !important;
+  }
+
+  html[data-resolved-theme="light"] .drv-acc {
+    background: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.07) !important;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.05) !important;
+  }
+
+  .drv-acc-actions {
+    width: 100% !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .drv-acc-actions .btn {
+    flex: 1 1 auto !important;
+    min-height: 42px !important;
+    border-radius: 13px !important;
+    justify-content: center !important;
+  }
+
+  .card-pad {
+    padding: 14px !important;
+  }
+
+  .form-grid-3 {
+    grid-template-columns: 1fr !important;
+    gap: 10px !important;
+  }
+
+  .adv-panel {
+    border-radius: 20px !important;
+  }
+
+  /* ----------------------------------------------------------------------
+     9. Settings View (Image 4 Finora Grouped Cards)
+     ---------------------------------------------------------------------- */
+  .set-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 14px !important;
+  }
+
+  .set-card {
+    padding: 16px !important;
+    border-radius: 22px !important;
+    gap: 12px !important;
+  }
+
+  .set-card h2 {
+    font-size: 16px !important;
+    font-weight: 800 !important;
+  }
+
+  .accent-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 9px !important;
+  }
+
+  .accent-card {
+    min-height: 46px !important;
+    border-radius: 15px !important;
+    padding: 8px 12px !important;
+  }
+
+  .accent-card.active {
+    box-shadow:
+      0 0 0 1.5px var(--ac),
+      0 6px 16px color-mix(in srgb, var(--ac) 20%, transparent) !important;
+  }
+
+  .inf-rows {
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--bg) 42%, transparent);
+    border: 1px solid color-mix(in srgb, var(--tx) 6%, transparent);
+    padding: 2px 12px;
+  }
+
+  html[data-resolved-theme="light"] .inf-rows {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.06);
+  }
+
+  .inf-row {
+    padding: 11px 0 !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--tx) 6%, transparent) !important;
+  }
+
+  .inf-row:last-child {
+    border-bottom: 0 !important;
+  }
+
+  .update-status-box {
+    border-radius: 16px !important;
+    padding: 13px !important;
+  }
+
+  /* ----------------------------------------------------------------------
+     10. Uniform Thumb-Friendly Buttons & Switches
+     ---------------------------------------------------------------------- */
   .btn {
     min-height: 44px;
     border-radius: 14px;
-    font-size: 14px;
+    font-size: 13.5px;
+    font-weight: 700;
   }
 
   .btn.sm {
     min-height: 40px;
-    border-radius: 12px;
-    font-size: 13px;
+    border-radius: 13px;
+    font-size: 12.5px;
   }
 
   .ico-btn {
@@ -552,89 +1143,329 @@
     border-radius: 13px;
   }
 
-  /* Material 3 Bottom Navigation Bar */
-  .mob-nav {
-    min-height: 70px !important;
-    padding: 7px 14px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+  .sw {
+    min-width: 46px;
+    height: 27px;
+    border-radius: 99px;
+  }
+
+  .sw::after {
+    width: 21px;
+    height: 21px;
+  }
+
+  /* ----------------------------------------------------------------------
+     11. Floating Liquid-Glass Dock + Detached + / x FAB (Videos 1 & 2)
+     ---------------------------------------------------------------------- */
+  .mob-dock-wrap {
+    position: fixed !important;
+    inset-inline: 12px !important;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 60 !important;
+    display: flex !important;
+    align-items: center !important;
     gap: 10px !important;
-    border-top: 1px solid color-mix(in srgb, var(--ln) 90%, transparent) !important;
-    background: color-mix(in srgb, var(--sb) 94%, transparent) !important;
-    backdrop-filter: blur(26px) saturate(180%) !important;
-    -webkit-backdrop-filter: blur(26px) saturate(180%) !important;
-    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.28) !important;
+    pointer-events: none;
+  }
+
+  .mob-nav {
+    position: static !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    height: 62px !important;
+    min-height: 62px !important;
+    padding: 5px !important;
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    align-items: center !important;
+    gap: 4px !important;
+    border-radius: 99px !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    background: color-mix(in srgb, var(--sb) 82%, transparent) !important;
+    backdrop-filter: blur(28px) saturate(190%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(190%) !important;
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.44),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+    pointer-events: auto;
   }
 
   html[data-resolved-theme="light"] .mob-nav {
-    background: rgba(255, 255, 255, 0.96) !important;
-    box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.08) !important;
+    background: rgba(255, 255, 255, 0.86) !important;
+    border-color: rgba(15, 23, 42, 0.1) !important;
+    box-shadow:
+      0 12px 32px rgba(15, 23, 42, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
   }
 
   .mob-nav button {
-    min-height: 52px !important;
-    border-radius: 16px !important;
-    gap: 3px !important;
-    font-size: 12px !important;
-    font-weight: 600 !important;
-    color: var(--dm) !important;
+    position: relative;
+    height: 50px !important;
+    min-height: 50px !important;
+    padding: 4px 2px !important;
+    border-radius: 99px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    color: var(--mu) !important;
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    line-height: 1.05 !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    transition:
+      transform 0.18s cubic-bezier(0.34, 1.4, 0.64, 1),
+      background 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      color 0.2s ease,
+      box-shadow 0.24s ease !important;
+  }
+
+  .mob-nav button:active {
+    transform: scale(0.92) !important;
   }
 
   .mob-nav-ic {
-    width: 56px !important;
-    height: 30px !important;
-    border-radius: 99px !important;
-    transition: background 0.2s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    width: 22px !important;
+    height: 22px !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    display: grid !important;
+    place-items: center !important;
   }
 
+  .mob-nav-ic svg {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  .mob-nav-lbl {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* Liquid Glass Active Lens Pill */
   .mob-nav button.on {
-    color: var(--tx) !important;
-    font-weight: 700 !important;
+    color: #ffffff !important;
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--ac) 85%, #ffffff 15%),
+      var(--ac)
+    ) !important;
+    border-color: rgba(255, 255, 255, 0.28) !important;
+    box-shadow:
+      0 6px 18px color-mix(in srgb, var(--ac) 42%, transparent),
+      inset 0 1px 1px rgba(255, 255, 255, 0.45) !important;
   }
 
   .mob-nav button.on .mob-nav-ic {
-    background: color-mix(in srgb, var(--ac) 20%, transparent) !important;
-    color: var(--ac2) !important;
+    color: #ffffff !important;
+    background: transparent !important;
   }
 
-  html[data-resolved-theme="light"] .mob-nav button.on .mob-nav-ic {
-    background: color-mix(in srgb, var(--ac) 14%, transparent) !important;
-    color: var(--ac) !important;
-  }
-
-  /* Hide harsh top-bar indicator dot from old style */
   .mob-nav button.on::before {
     display: none !important;
   }
 
-  /* Rounded Android Bottom Sheets */
+  /* Detached Circular + / x FAB (Video 1) */
+  .mob-fab {
+    flex-shrink: 0;
+    width: 58px;
+    height: 58px;
+    border-radius: 99px;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: color-mix(in srgb, var(--sb) 86%, transparent);
+    color: var(--tx);
+    backdrop-filter: blur(28px) saturate(190%);
+    -webkit-backdrop-filter: blur(28px) saturate(190%);
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.44),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    pointer-events: auto;
+    transition:
+      transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1),
+      background 0.22s ease,
+      color 0.22s ease,
+      box-shadow 0.22s ease;
+  }
+
+  .mob-fab svg {
+    width: 24px;
+    height: 24px;
+    transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  .mob-fab:active {
+    transform: scale(0.9);
+  }
+
+  .mob-fab.has-active {
+    border-color: color-mix(in srgb, var(--ac) 65%, rgba(255, 255, 255, 0.22));
+    color: var(--ac2);
+    box-shadow:
+      0 12px 28px color-mix(in srgb, var(--ac) 28%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  }
+
+  .mob-fab.is-open {
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--ac) 86%, #ffffff 14%),
+      var(--ac)
+    );
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.35);
+    box-shadow:
+      0 12px 30px color-mix(in srgb, var(--ac) 46%, transparent),
+      inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  }
+
+  .mob-fab.is-open svg {
+    transform: rotate(45deg);
+  }
+
+  html[data-resolved-theme="light"] .mob-fab {
+    background: rgba(255, 255, 255, 0.9);
+    border-color: rgba(15, 23, 42, 0.1);
+    color: var(--tx);
+    box-shadow:
+      0 12px 30px rgba(15, 23, 42, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  html[data-resolved-theme="light"] .mob-fab.is-open {
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--ac) 88%, #ffffff 12%),
+      var(--ac)
+    );
+    color: #ffffff;
+  }
+
+  /* ----------------------------------------------------------------------
+     12. Floating Compact Glass Grid Menu (Video 1)
+     ---------------------------------------------------------------------- */
+  .cs-backdrop {
+    backdrop-filter: blur(10px) !important;
+    -webkit-backdrop-filter: blur(10px) !important;
+    background: rgba(0, 0, 0, 0.45) !important;
+  }
+
+  .cs-sheet.more-sheet {
+    position: fixed !important;
+    bottom: calc(86px + env(safe-area-inset-bottom, 0px)) !important;
+    inset-inline: 12px !important;
+    max-height: 70vh !important;
+    border-radius: 26px !important;
+    border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    background: color-mix(in srgb, var(--sb) 88%, transparent) !important;
+    backdrop-filter: blur(32px) saturate(190%) !important;
+    -webkit-backdrop-filter: blur(32px) saturate(190%) !important;
+    box-shadow:
+      0 24px 60px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+    transform-origin: bottom center;
+  }
+
+  html[data-resolved-theme="light"] .cs-sheet.more-sheet {
+    background: rgba(255, 255, 255, 0.94) !important;
+    border-color: rgba(15, 23, 42, 0.1) !important;
+    box-shadow:
+      0 20px 50px rgba(15, 23, 42, 0.2),
+      inset 0 1px 0 #ffffff !important;
+  }
+
+  .cs-sheet.more-sheet .cs-sheet-handle {
+    display: none !important;
+  }
+
+  .more-nav-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .more-tile {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    text-align: center !important;
+    gap: 6px !important;
+    min-height: 78px !important;
+    padding: 10px 6px !important;
+    border-radius: 18px !important;
+    border: 1px solid color-mix(in srgb, var(--tx) 8%, transparent) !important;
+    background: color-mix(in srgb, var(--card2) 72%, transparent) !important;
+    font-size: 11.5px !important;
+    font-weight: 700 !important;
+  }
+
+  .more-tile.on {
+    border-color: color-mix(in srgb, var(--ac) 50%, transparent) !important;
+    background: color-mix(in srgb, var(--ac) 16%, transparent) !important;
+    color: var(--ac2) !important;
+  }
+
+  .more-tile-ic {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 12px !important;
+    display: grid !important;
+    place-items: center !important;
+    background: color-mix(in srgb, var(--tx) 6%, transparent) !important;
+  }
+
+  .more-live-card {
+    border-radius: 18px !important;
+    padding: 12px 13px !important;
+  }
+
+  .more-action-row {
+    min-height: 44px !important;
+    border-radius: 14px !important;
+  }
+
+  /* Other Sheets & Modals */
   .cs-sheet,
   .modal,
   .modal-card {
-    border-radius: 24px 24px 0 0 !important;
+    border-radius: 26px 26px 0 0 !important;
   }
 
   .drawer {
     border-radius: 0 !important;
   }
 
-  /* Slightly higher toast so it never touches floating bottom bar */
+  /* Elevated Toast Hovering Above Floating Dock */
   .toast {
-    bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
     inset-inline: 14px !important;
     min-width: 0 !important;
     max-width: none !important;
     width: auto !important;
-    border-radius: 16px !important;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35) !important;
+    border-radius: 18px !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    backdrop-filter: blur(22px) !important;
+    -webkit-backdrop-filter: blur(22px) !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.38) !important;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mob-hero-bar i,
+  .mob-ring-val,
+  .mob-glass-toggle,
   .mob-qtile,
-  .mob-kpi,
+  .mob-stat-row,
   .mob-page-card,
-  .mob-hero-toggle,
-  .mob-nav-ic {
+  .mob-nav button,
+  .mob-fab,
+  .mob-fab svg {
     transition: none !important;
     animation: none !important;
   }

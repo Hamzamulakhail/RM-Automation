@@ -249,6 +249,12 @@ function applyDynamicVisualProps() {
       el.style.width = `${width}%`;
     }
   });
+  document.querySelectorAll('circle[data-ring-pct]').forEach((el) => {
+    const pct = Math.max(0, Math.min(100, Number(el.dataset.ringPct || 0)));
+    const circ = Number(el.dataset.ringCirc || 289.03);
+    el.setAttribute('stroke-dasharray', String(circ));
+    el.setAttribute('stroke-dashoffset', String(+(circ * (1 - pct / 100)).toFixed(2)));
+  });
 }
 
 function withViewTransition(fn) {
@@ -1007,8 +1013,8 @@ function renderLogin() {
 function getNavItems(isAdmin) {
   return [
     { id: 'dashboard', section: 'workspace', mobileMain: true, label: t('navDashboard'), shortLabel: t('navDashboardShort'), icon: icons.dashboard(), cls: '' },
-    { id: 'posts', section: 'workspace', mobileMain: false, label: t('navPosts'), shortLabel: t('navPostsShort'), icon: icons.posts(), cls: '' },
     { id: 'pages', section: 'workspace', mobileMain: true, label: t('navPages'), shortLabel: t('navPagesShort'), icon: icons.pages(), cls: 'nb-pages' },
+    { id: 'posts', section: 'workspace', mobileMain: true, label: t('navPosts'), shortLabel: t('navPostsShort'), icon: icons.posts(), cls: '' },
     { id: 'accounts', section: 'workspace', mobileMain: false, label: t('navAccounts'), shortLabel: t('navAccountsShort'), icon: icons.drive(), cls: 'nb-drive' },
     { id: 'repost', section: 'workspace', mobileMain: true, label: t('navRepost'), shortLabel: t('navRepostShort'), icon: icons.repeat(), cls: 'nb-repost' },
     ...(isAdmin ? [{ id: 'servers', section: 'system', mobileMain: false, label: t('navServers'), icon: icons.server(), cls: 'nb-servers' }] : []),
@@ -1040,7 +1046,9 @@ function renderMobileHome(pages, globalPause) {
     }
   }
 
+  const totalPages = (pages || []).length;
   const pct = plannedToday > 0 ? Math.min(100, Math.round((postedToday / plannedToday) * 100)) : 0;
+  const activePct = totalPages > 0 ? Math.min(100, Math.round((activeCount / totalPages) * 100)) : 0;
   const nextSub = earliestNext
     ? t('ccNextPostAt', { time: formatTime12h(earliestNext.local) })
     : t('noNextPlanned');
@@ -1061,42 +1069,73 @@ function renderMobileHome(pages, globalPause) {
       <section class="mob-hero ${globalPause ? 'is-paused' : ''}" aria-label="${esc(t('mobTodayTitle'))}">
         <div class="mob-hero-top">
           <div class="mob-hero-label">
-            <i class="mob-hero-dot"></i>
             <span>${esc(t('mobTodayTitle'))}</span>
           </div>
-          <button type="button" class="mob-hero-toggle" id="mobHeroPauseBtn">
-            ${globalPause ? icons.play() : icons.pause()}
-            <span>${esc(globalPause ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
+          <button type="button" class="mob-glass-toggle ${globalPause ? 'is-paused' : 'is-live'}" id="mobHeroPauseBtn" aria-pressed="${globalPause ? 'true' : 'false'}">
+            <span class="mob-glass-knob">${globalPause ? icons.play() : icons.pause()}</span>
+            <span class="mob-glass-lbl">${esc(globalPause ? t('ccPausedBadge') : t('ccLiveBadge'))}</span>
           </button>
         </div>
-        <div class="mob-hero-nums">
-          <div class="mob-hero-big ltr tabular">${postedToday}<span>/ ${plannedToday}</span></div>
-          <div class="mob-hero-pct ltr tabular">${pct}%</div>
+
+        <div class="mob-hero-grid">
+          <div class="mob-ring-card">
+            <div class="mob-ring-wrap">
+              <svg class="mob-ring-svg" viewBox="0 0 116 116" aria-hidden="true">
+                <defs>
+                  <linearGradient id="mobRingOuterGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--ac)" />
+                    <stop offset="100%" stop-color="var(--ac2)" />
+                  </linearGradient>
+                  <linearGradient id="mobRingInnerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--gr)" />
+                    <stop offset="100%" stop-color="var(--bl)" />
+                  </linearGradient>
+                </defs>
+                <circle class="mob-ring-track" cx="58" cy="58" r="46" />
+                <circle class="mob-ring-val is-outer" cx="58" cy="58" r="46" data-ring-pct="${pct}" data-ring-circ="289.03" />
+                <circle class="mob-ring-track is-inner" cx="58" cy="58" r="34" />
+                <circle class="mob-ring-val is-inner" cx="58" cy="58" r="34" data-ring-pct="${activePct}" data-ring-circ="213.63" />
+              </svg>
+              <div class="mob-ring-center">
+                <strong class="ltr tabular">${pct}%</strong>
+                <span class="ltr tabular">${postedToday}/${plannedToday}</span>
+              </div>
+            </div>
+            <div class="mob-ring-foot">
+              <span>${esc(t('ccActivePausedCount', { active: activeCount, paused: pausedCount }))}</span>
+            </div>
+          </div>
+
+          <div class="mob-hero-stats">
+            <button type="button" class="mob-stat-row tone-gr" data-tab="posts">
+              <span class="mob-stat-ic">${icons.checkCircle()}</span>
+              <span class="mob-stat-copy">
+                <small>${esc(t('kpiPostedShort'))}</small>
+                <strong class="ltr tabular">${postedToday}</strong>
+              </span>
+            </button>
+            <button type="button" class="mob-stat-row tone-ac" data-tab="posts">
+              <span class="mob-stat-ic">${icons.clock()}</span>
+              <span class="mob-stat-copy">
+                <small>${esc(t('kpiPendingShort'))}</small>
+                <strong class="ltr tabular">${pendingToday}</strong>
+              </span>
+            </button>
+            <button type="button" class="mob-stat-row tone-rd ${failedToday > 0 ? 'has-err' : ''}" data-tab="logs">
+              <span class="mob-stat-ic">${icons.alertTriangle()}</span>
+              <span class="mob-stat-copy">
+                <small>${esc(t('kpiFailedShort'))}</small>
+                <strong class="ltr tabular">${failedToday}</strong>
+              </span>
+            </button>
+          </div>
         </div>
-        <div class="pbar mob-hero-bar"><i data-bar-w="${pct}"></i></div>
+
         <div class="mob-hero-meta">
-          <span>${esc(t('ccActivePausedCount', { active: activeCount, paused: pausedCount }))}</span>
+          <span class="ltr tabular">${totalPages}</span>
+          <span>${esc(t('kpiPagesShort'))}</span>
           <span class="mob-hero-sep" aria-hidden="true">·</span>
           <span>${esc(nextSub)}</span>
-        </div>
-      </section>
-
-      <section class="mob-kpis" aria-label="Mobile summary">
-        <div class="mob-kpi tone-bl">
-          <div class="mob-kpi-head"><span>${esc(t('kpiPagesShort'))}</span><i class="mob-kpi-dot"></i></div>
-          <strong class="ltr tabular">${(pages || []).length}</strong>
-        </div>
-        <div class="mob-kpi tone-gr">
-          <div class="mob-kpi-head"><span>${esc(t('kpiPostedShort'))}</span><i class="mob-kpi-dot"></i></div>
-          <strong class="ltr tabular">${postedToday}</strong>
-        </div>
-        <div class="mob-kpi tone-ac">
-          <div class="mob-kpi-head"><span>${esc(t('kpiPendingShort'))}</span><i class="mob-kpi-dot"></i></div>
-          <strong class="ltr tabular">${pendingToday}</strong>
-        </div>
-        <div class="mob-kpi tone-rd ${failedToday > 0 ? 'has-err' : ''}">
-          <div class="mob-kpi-head"><span>${esc(t('kpiFailedShort'))}</span><i class="mob-kpi-dot"></i></div>
-          <strong class="ltr tabular">${failedToday}</strong>
         </div>
       </section>
 
@@ -1104,7 +1143,7 @@ function renderMobileHome(pages, globalPause) {
         <div class="mob-sec-head">
           <h3>${esc(t('mobQuickAccess'))}</h3>
         </div>
-        <div class="mob-quick mt-xs">
+        <div class="mob-quick">
           <button type="button" class="mob-qtile qt-pages" data-tab="pages">
             <span class="mob-qtile-ic">${icons.pages()}</span>
             <span>${esc(t('navPagesShort'))}</span>
@@ -1131,7 +1170,7 @@ function renderMobileHome(pages, globalPause) {
                 <h3>${esc(t('mobPagesPreviewTitle'))}</h3>
                 <button type="button" class="mob-sec-link" data-tab="pages">${esc(t('mobViewAllPages'))}</button>
               </div>
-              <div class="mob-page-list mt-xs">
+              <div class="mob-page-list">
                 ${previewPages
                   .map((p) => {
                     const m = getCombinedPageTodayMetrics(p, state.repostSources);
@@ -1507,17 +1546,28 @@ function render() {
         <main class="content">${mainContent}</main>
       </div>
 
-      <nav class="mob-nav" aria-label="Mobile navigation">
-        ${mobileMainNav
-          .map(
-            (n) => `
-          <button type="button" class="${state.tab === n.id && !state.moreSheetOpen ? 'on' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}">
-            <span class="mob-nav-ic">${n.icon}</span>
-            <span>${esc(n.shortLabel || n.label)}</span>
-          </button>`
-          )
-          .join('')}
-      </nav>
+      <div class="mob-dock-wrap mob-only">
+        <nav class="mob-nav" aria-label="Mobile navigation">
+          ${mobileMainNav
+            .map(
+              (n) => `
+            <button type="button" class="${state.tab === n.id && !state.moreSheetOpen ? 'on' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}">
+              <span class="mob-nav-ic">${n.icon}</span>
+              <span class="mob-nav-lbl">${esc(n.shortLabel || n.label)}</span>
+            </button>`
+            )
+            .join('')}
+        </nav>
+        <button
+          type="button"
+          id="mobFabBtn"
+          class="mob-fab ${state.moreSheetOpen ? 'is-open' : overflowIds.has(state.tab) ? 'has-active' : ''}"
+          aria-label="${esc(t('navMore'))}"
+          aria-expanded="${state.moreSheetOpen ? 'true' : 'false'}"
+        >
+          ${icons.plus()}
+        </button>
+      </div>
     </div>
 
     ${renderMoreSheetModal(state.moreSheetOpen, mobileOverflowNav, state, state.lang)}
@@ -1720,6 +1770,11 @@ function bindEvents() {
   });
 
   document.getElementById('mobTopMenuBtn')?.addEventListener('click', () => {
+    state.moreSheetOpen = !state.moreSheetOpen;
+    render();
+  });
+
+  document.getElementById('mobFabBtn')?.addEventListener('click', () => {
     state.moreSheetOpen = !state.moreSheetOpen;
     render();
   });
