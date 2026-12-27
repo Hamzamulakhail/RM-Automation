@@ -41,6 +41,25 @@
   /* Soft atmospheric wash tuned for OLED dark & crisp daylight */
   body {
     background: var(--bg);
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  /* Solid opaque shield under the system status bar (battery, wifi, clock)
+     so scrolled content NEVER bleeds behind Android/iOS system icons */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    inset-inline: 0;
+    height: calc(env(safe-area-inset-top, 0px) + 12px);
+    background: linear-gradient(
+      180deg,
+      var(--bg) 0%,
+      var(--bg) calc(100% - 10px),
+      transparent 100%
+    );
+    z-index: 44;
+    pointer-events: none;
   }
 
   /* ----------------------------------------------------------------------
@@ -48,16 +67,16 @@
      ---------------------------------------------------------------------- */
   .top {
     position: sticky;
-    top: calc(8px + env(safe-area-inset-top, 0px));
+    top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
     z-index: 45;
-    margin: calc(8px + env(safe-area-inset-top, 0px)) 12px 0 !important;
+    margin: 8px 12px 0 !important;
     min-height: 60px;
     height: 60px;
     padding: 6px 7px 6px 11px !important;
     gap: 7px !important;
     border-radius: 99px !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
-    background: color-mix(in srgb, var(--sb) 82%, transparent) !important;
+    background: color-mix(in srgb, var(--sb) 84%, transparent) !important;
     backdrop-filter: blur(28px) saturate(190%) !important;
     -webkit-backdrop-filter: blur(28px) saturate(190%) !important;
     box-shadow:
@@ -70,7 +89,7 @@
   }
 
   html[data-resolved-theme="light"] .top {
-    background: rgba(255, 255, 255, 0.88) !important;
+    background: rgba(255, 255, 255, 0.9) !important;
     border-color: rgba(15, 23, 42, 0.1) !important;
     box-shadow:
       0 10px 28px rgba(15, 23, 42, 0.1),
@@ -1711,6 +1730,17 @@
 
   .drawer {
     border-radius: 0 !important;
+  }
+
+  /* Sleek Offline Pill Banner Below Floating Top Bar */
+  .offline-banner {
+    margin: 10px 12px 0 !important;
+    padding: 10px 14px !important;
+    border-radius: 16px !important;
+    border: 1px solid color-mix(in srgb, var(--am) 36%, transparent) !important;
+    font-size: 12.5px !important;
+    line-height: 1.4 !important;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22) !important;
   }
 
   /* Elevated Toast Hovering Above Floating Dock */

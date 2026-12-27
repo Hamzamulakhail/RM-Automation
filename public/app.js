@@ -219,6 +219,17 @@ function applyPreferences() {
   root.dataset.accent = state.accent;
   root.dataset.density = state.density;
   document.getElementById('themeColorMeta')?.setAttribute('content', dark ? '#090a0d' : '#f6f7f9');
+  // Keep native Android / iOS status bar separated from WebView and matched to active theme
+  const capStatus = window.Capacitor?.Plugins?.StatusBar;
+  if (capStatus) {
+    try {
+      capStatus.setOverlaysWebView?.({ overlay: false })?.catch?.(() => {});
+      capStatus.setBackgroundColor?.({ color: dark ? '#090a0d' : '#f6f7f9' })?.catch?.(() => {});
+      capStatus.setStyle?.({ style: dark ? 'DARK' : 'LIGHT' })?.catch?.(() => {});
+    } catch {
+      // ignore if plugin unavailable
+    }
+  }
 
   const titleMap = {
     dashboard: 'navDashboard',
@@ -564,6 +575,79 @@ function scheduleRepostCloudRefresh() {
   }, 25000);
 }
 
+const OFFLINE_SNAP_KEY = 'pp_offline_snap_v1';
+
+function saveOfflineSnapshot() {
+  if (!state.authenticated) return;
+  try {
+    const snap = {
+      savedAt: Date.now(),
+      role: state.role,
+      workspaceLabel: state.workspaceLabel,
+      maxPages: state.maxPages,
+      dashboard: state.dashboard,
+      accounts: state.accounts,
+      driveInfo: state.driveInfo,
+      repostSources: state.repostSources,
+      repostEngine: {
+        configured: Boolean(state.repostEngine?.configured),
+        runner_mode: state.repostEngine?.runner_mode || 'github',
+      },
+      posts: Array.isArray(state.posts) ? state.posts.slice(0, 100) : [],
+    };
+    safeStorageSet(OFFLINE_SNAP_KEY, JSON.stringify(snap));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function loadOfflineSnapshot() {
+  try {
+    const raw = safeStorageGet(OFFLINE_SNAP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function applyOfflineSnapshot(snap) {
+  if (!snap) return false;
+  state.authenticated = true;
+  state.role = snap.role || 'user';
+  state.workspaceLabel = snap.workspaceLabel || '';
+  state.maxPages = snap.maxPages ?? null;
+  if (snap.dashboard) state.dashboard = snap.dashboard;
+  if (Array.isArray(snap.accounts)) state.accounts = snap.accounts;
+  if (snap.driveInfo) state.driveInfo = snap.driveInfo;
+  if (Array.isArray(snap.repostSources)) state.repostSources = snap.repostSources;
+  if (snap.repostEngine) state.repostEngine = { ...state.repostEngine, ...snap.repostEngine };
+  if (Array.isArray(snap.posts)) state.posts = snap.posts;
+  return true;
+}
+
+const bootStartMs = Date.now();
+let bootSplashHidden = false;
+function hideBootSplash({ immediate = false } = {}) {
+  if (bootSplashHidden) return;
+  bootSplashHidden = true;
+  const el = document.getElementById('bootSplash');
+  try {
+    window.Capacitor?.Plugins?.SplashScreen?.hide?.({ fadeOutDuration: 220 })?.catch?.(() => {});
+  } catch {
+    // ignore if plugin unavailable
+  }
+  if (!el) return;
+  const elapsed = Date.now() - bootStartMs;
+  const delay = immediate ? 0 : Math.max(0, 480 - elapsed);
+  setTimeout(() => {
+    el.classList.add('is-done');
+    setTimeout(() => el.remove(), 420);
+  }, delay);
+}
+setTimeout(() => hideBootSplash({ immediate: true }), 4200);
+
 async function loadAllData() {
   const requests = [
     api('/api/dashboard'),
@@ -597,6 +681,7 @@ async function loadAllData() {
   } else if (state.tab === 'logs') {
     await loadEvents();
   }
+  saveOfflineSnapshot();
 }
 
 async function openPickPagesModal(accountId) {
@@ -1822,6 +1907,11 @@ function bindEvents() {
 
   async function performLogout() {
     stopFlowAnimation();
+    try {
+      window.localStorage.removeItem(OFFLINE_SNAP_KEY);
+    } catch {
+      // ignore storage errors
+    }
     await api('/api/logout', { method: 'POST', body: '{}' }).catch(() => {});
     state.authenticated = false;
     state.role = null;
@@ -3399,7 +3489,8 @@ function registerPwaHooks() {
     }
   }
 
-  if ('serviceWorker' in navigator && !window.RMDesktop?.isDesktop) {
+  // Enable Service Worker on web, mobile & Electron desktop so offline opens cleanly
+  if ('serviceWorker' in navigator) {
     navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })
       .then((registration) => {
@@ -3453,10 +3544,27 @@ function registerPwaHooks() {
     startAppUpdateLoop();
     render();
   });
-  window.addEventListener('online', () => {
+  window.addEventListener('online', async () => {
+    const wasOffline = state.offline;
     state.offline = false;
-    if (state.isAppShell) checkForAppUpdate({ manual: false });
     render();
+    if (wasOffline) {
+      try {
+        const sess = await api('/api/session');
+        state.authenticated = Boolean(sess.authenticated);
+        state.role = sess.role || null;
+        state.workspaceLabel = sess.label || '';
+        state.maxPages = sess.maxPages ?? null;
+        if (state.authenticated) {
+          await loadAllData();
+          showToast(t('backOnlineToast'));
+        }
+      } catch {
+        // remain gracefully if server still unreachable
+      }
+      if (state.isAppShell) checkForAppUpdate({ manual: false });
+      render();
+    }
   });
   window.addEventListener('offline', () => {
     state.offline = true;
@@ -3499,15 +3607,30 @@ async function init() {
     }
   });
 
-  try {
-    const sess = await api('/api/session');
-    state.authenticated = Boolean(sess.authenticated);
-    state.role = sess.role || null;
-    state.workspaceLabel = sess.label || '';
-    state.maxPages = sess.maxPages ?? null;
-  } catch {
-    state.authenticated = false;
-    state.role = null;
+  let usedOfflineSnap = false;
+  if (!navigator.onLine) {
+    state.offline = true;
+    const snap = loadOfflineSnapshot();
+    if (snap && applyOfflineSnapshot(snap)) {
+      usedOfflineSnap = true;
+    }
+  } else {
+    try {
+      const sess = await api('/api/session');
+      state.authenticated = Boolean(sess.authenticated);
+      state.role = sess.role || null;
+      state.workspaceLabel = sess.label || '';
+      state.maxPages = sess.maxPages ?? null;
+    } catch (err) {
+      const snap = !err?.status ? loadOfflineSnapshot() : null;
+      if (snap && applyOfflineSnapshot(snap)) {
+        state.offline = true;
+        usedOfflineSnap = true;
+      } else {
+        state.authenticated = false;
+        state.role = null;
+      }
+    }
   }
   state.checkingAuth = false;
 
@@ -3517,6 +3640,13 @@ async function init() {
     }
     saveLastTab(state.tab);
     syncTabUrl(state.tab, { replace: true });
+    if (usedOfflineSnap) {
+      state.initialLoading = false;
+      render();
+      showToast(t('offlineSnapshotNotice'));
+      hideBootSplash();
+      return;
+    }
     state.initialLoading = true;
     render();
     const loads = [loadAllData()];
@@ -3529,6 +3659,7 @@ async function init() {
   }
 
   render();
+  hideBootSplash();
 }
 
 let desktopOAuthPending = false;

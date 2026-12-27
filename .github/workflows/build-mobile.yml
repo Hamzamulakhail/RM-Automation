@@ -25,16 +25,27 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Setup Python for Android assets
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow for icon & splash generation
+        run: pip install --quiet pillow
+
       - name: Install mobile dependencies
         run: npm install
 
-      - name: Copy app icon
-        run: cp ../public/assets/logo.png www/icon.png
+      - name: Copy high-resolution app icon
+        run: cp ../public/pwa-512x512.png www/icon.png
 
       - name: Add Android platform & sync
         run: |
           if [ ! -d "android" ]; then npx cap add android; fi
           npx cap sync android
+
+      - name: Generate real launcher icons, splash screens & fix status bar insets
+        run: python3 scripts/setup-android.py
 
       - name: Build Debug APK
         working-directory: mobile/android

@@ -36,10 +36,14 @@ export async function apiFetch(path, options = {}, onUnauthorized = null) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== '/api/login') {
     if (onUnauthorized) onUnauthorized();
-    throw new Error(data.error || 'Session expired');
+    const err = new Error(data.error || 'Session expired');
+    err.status = 401;
+    throw err;
   }
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }

@@ -189,9 +189,7 @@ function createMainWindow() {
     mainWindow = null;
   });
 
-  mainWindow.loadURL(APP_URL, {
-    extraHeaders: 'pragma: no-cache\nCache-Control: no-cache\n',
-  });
+  mainWindow.loadURL(APP_URL);
 }
 
 app.on('second-instance', () => {
@@ -247,7 +245,6 @@ ipcMain.handle('desktop:clear-cache-reload', async () => {
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
-  await clearHttpCache();
   createMainWindow();
   setupAutoUpdater();
 

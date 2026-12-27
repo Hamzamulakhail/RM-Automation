@@ -1,4 +1,5 @@
-const CACHE_NAME = 'rm-automation-shell-v8';
+const CACHE_NAME = 'rm-automation-shell-v9';
+const NETWORK_TIMEOUT_MS = 4500;
 const APP_SHELL_URLS = [
   '/',
   '/index.html',
@@ -32,6 +33,12 @@ function isShellCodePath(pathname) {
   );
 }
 
+function fetchWithTimeout(req, timeoutMs = NETWORK_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(req, { signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
@@ -47,7 +54,6 @@ self.addEventListener('install', (event) => {
         )
       )
       .then(() => {
-        // Activate immediately on very first install; on upgrades, wait for user confirmation banner
         if (!self.registration.active) {
           return self.skipWaiting();
         }
@@ -105,10 +111,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigations: always bypass HTTP cache so new deploys appear immediately
+  // Navigations: network-first with fast timeout fallback to cached app shell so offline opens instantly
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(new Request(request.url, { cache: 'no-store' }))
+      fetchWithTimeout(new Request(request.url, { cache: 'no-store' }))
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
@@ -116,15 +122,15 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('/'))
+        .catch(() => caches.match('/').then((hit) => hit || caches.match('/index.html')))
     );
     return;
   }
 
-  // Shell code files (.js, .css, .html, .webmanifest): network-only HTTP fetch with offline fallback
+  // Shell code files (.js, .css, .html, .webmanifest): network-first with fast timeout & offline fallback
   if (isShellCodePath(url.pathname)) {
     event.respondWith(
-      fetch(new Request(request.url, { cache: 'no-store' }))
+      fetchWithTimeout(new Request(request.url, { cache: 'no-store' }))
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
@@ -139,7 +145,7 @@ self.addEventListener('fetch', (event) => {
 
   // Images / icons: network-first with cache fallback
   event.respondWith(
-    fetch(request)
+    fetchWithTimeout(request, 6000)
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();

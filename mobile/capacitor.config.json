@@ -29,12 +29,13 @@
       "overlaysWebView": false
     },
     "SplashScreen": {
-      "launchShowDuration": 1400,
+      "launchShowDuration": 1000,
       "launchAutoHide": true,
       "backgroundColor": "#090a0d",
       "androidSplashResourceName": "splash",
       "androidScaleType": "CENTER_CROP",
-      "showSpinner": false
+      "showSpinner": false,
+      "useDialog": false
     }
   }
 }
