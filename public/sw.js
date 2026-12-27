@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rm-automation-shell-v6';
+const CACHE_NAME = 'rm-automation-shell-v7';
 const APP_SHELL_URLS = [
   '/',
   '/index.html',

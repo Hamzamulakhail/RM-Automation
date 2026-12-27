@@ -546,7 +546,7 @@ export function renderPagesDirectory(
   const attCount = allPages.filter((p) => getCombinedPageTodayMetrics(p, repostSources).attention).length;
 
   return `
-    <div class="stack view-enter">
+    <div class="stack view-enter pages-view">
       <div class="vh">
         <div>
           <h1>${esc(t('navPages'))}</h1>
@@ -674,12 +674,12 @@ export function renderPagesDirectory(
                               ${icons.sliders()}<span>${esc(t('drawerTabSchedule'))}</span>
                             </button>
                             <button type="button" class="btn sm" data-action="open-drawer" data-id="${p.id}" data-drawer-tab="source" title="${esc(t('configureSourceBtn'))}">
-                              ${icons.folder()}<span>${esc(t('configureSourceBtn'))}</span>
+                              ${icons.folder()}<span class="desk-only-inline">${esc(t('configureSourceBtn'))}</span><span class="mob-only-inline">${esc(t('sourceShortBtn'))}</span>
                             </button>
                             ${
                               srcInfo.mode !== 'none'
                                 ? `<button type="button" class="btn sm" ${postActionAttr} ${postBusy ? 'disabled' : ''} title="${esc(t('postNow'))}">
-                                     ${postBusy ? icons.spinner() : icons.send()}<span>${esc(t('postNow'))}</span>
+                                     ${postBusy ? icons.spinner() : icons.send()}<span class="desk-only-inline">${esc(t('postNow'))}</span><span class="mob-only-inline">${esc(t('postNowShortBtn'))}</span>
                                    </button>`
                                 : ''
                             }
@@ -1344,7 +1344,7 @@ export function renderPostsView(state, lang, busyMap) {
   const failedCnt = allPosts.filter((i) => i.status === 'failed' || i.status === 'skipped' || i.status === 'missed').length;
 
   return `
-    <div class="stack view-enter">
+    <div class="stack view-enter posts-view">
       <div class="vh">
         <div>
           <h1>${esc(t('navPosts'))}</h1>
@@ -1419,7 +1419,7 @@ export function renderPostsView(state, lang, busyMap) {
                           <div class="thumb tone-${thumbTone}">${icons.video()}</div>
                           <div class="min-w-0">
                             <b class="ltr">${esc(post.file_name || t('slotNoFileYet'))}${post.caption_number != null ? ` · #${post.caption_number}` : ''}</b>
-                            <span class="${post.error ? 'has-err' : ''}">${esc(post.error || post.caption_preview || t('waitingDriveShort'))}</span>
+                            <span class="${post.error ? 'has-err' : !post.caption_preview ? 'is-waiting-dup' : ''}">${esc(post.error || post.caption_preview || t('waitingDriveShort'))}</span>
                           </div>
                         </div>
                         <div class="t-cell">
@@ -1970,7 +1970,7 @@ export function renderRepostView(state, lang, busyMap) {
   });
 
   return `
-    <div class="stack view-enter">
+    <div class="stack view-enter repost-view">
       <div class="vh">
         <div>
           <h1>${esc(t('navRepost'))}</h1>
@@ -2747,7 +2747,7 @@ export function renderSettingsView(state, lang) {
             <div class="inf-row"><span>${esc(t('ccConnectedPages'))}</span><b class="ltr tabular">${pagesCount}</b></div>
             <div class="inf-row"><span>${esc(t('ccDriveStatus'))}</span><b class="tone-${driveOk ? 'gr' : 'am'}">${esc(driveOk ? t('ccEnabled') : t('googleNotConnected'))}</b></div>
             <div class="inf-row"><span>${esc(t('ccCloudEngine'))}</span><b class="tone-${engineOk ? 'gr' : 'am'}">${esc(engineOk ? t('repostEngineOnline') : t('repostEngineNotSet'))}</b></div>
-            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.5.0')}</b></div>
+            <div class="inf-row"><span>${esc(t('appVersionLabel'))}</span><b class="ltr tabular">v${esc(state.appVersion || '2.6.0')}</b></div>
             ${
               state.desktopVersion
                 ? `<div class="inf-row"><span>${esc(t('desktopVersionLabel'))}</span><b class="ltr tabular">v${esc(state.desktopVersion)}</b></div>`

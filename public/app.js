@@ -1513,7 +1513,7 @@ function render() {
             aria-label="${esc(t('navMore'))}"
             aria-expanded="${state.moreSheetOpen ? 'true' : 'false'}"
           >
-            ${icons.moreVertical()}
+            ${icons.menu()}
           </button>
         </header>
 
@@ -1546,28 +1546,17 @@ function render() {
         <main class="content">${mainContent}</main>
       </div>
 
-      <div class="mob-dock-wrap mob-only">
-        <nav class="mob-nav" aria-label="Mobile navigation">
-          ${mobileMainNav
-            .map(
-              (n) => `
-            <button type="button" class="${state.tab === n.id && !state.moreSheetOpen ? 'on' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}">
-              <span class="mob-nav-ic">${n.icon}</span>
-              <span class="mob-nav-lbl">${esc(n.shortLabel || n.label)}</span>
-            </button>`
-            )
-            .join('')}
-        </nav>
-        <button
-          type="button"
-          id="mobFabBtn"
-          class="mob-fab ${state.moreSheetOpen ? 'is-open' : overflowIds.has(state.tab) ? 'has-active' : ''}"
-          aria-label="${esc(t('navMore'))}"
-          aria-expanded="${state.moreSheetOpen ? 'true' : 'false'}"
-        >
-          ${icons.plus()}
-        </button>
-      </div>
+      <nav class="mob-nav" aria-label="Mobile navigation">
+        ${mobileMainNav
+          .map(
+            (n) => `
+          <button type="button" class="${state.tab === n.id && !state.moreSheetOpen ? 'on' : ''}" data-tab="${n.id}" aria-current="${state.tab === n.id ? 'page' : 'false'}">
+            <span class="mob-nav-ic">${n.icon}</span>
+            <span class="mob-nav-lbl">${esc(n.shortLabel || n.label)}</span>
+          </button>`
+          )
+          .join('')}
+      </nav>
     </div>
 
     ${renderMoreSheetModal(state.moreSheetOpen, mobileOverflowNav, state, state.lang)}
@@ -1770,11 +1759,6 @@ function bindEvents() {
   });
 
   document.getElementById('mobTopMenuBtn')?.addEventListener('click', () => {
-    state.moreSheetOpen = !state.moreSheetOpen;
-    render();
-  });
-
-  document.getElementById('mobFabBtn')?.addEventListener('click', () => {
     state.moreSheetOpen = !state.moreSheetOpen;
     render();
   });
